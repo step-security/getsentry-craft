@@ -163328,6 +163328,7 @@ var require_ready_state = __commonJS({
     __export2(ready_state_exports, {
       isAliasAssigned: () => isAliasAssigned,
       isAliasError: () => isAliasError,
+      isBlocked: () => isBlocked,
       isDone: () => isDone,
       isFailed: () => isFailed,
       isReady: () => isReady
@@ -163349,7 +163350,11 @@ var require_ready_state = __commonJS({
       }
       return state2.endsWith("_ERROR") || state2 === "ERROR";
     };
-    var isDone = (buildOrDeployment) => isReady(buildOrDeployment) || isFailed(buildOrDeployment);
+    var isBlocked = ({
+      readyState,
+      state: state2
+    }) => readyState === "BLOCKED" || state2 === "BLOCKED";
+    var isDone = (buildOrDeployment) => isReady(buildOrDeployment) || isFailed(buildOrDeployment) || isBlocked(buildOrDeployment);
     var isAliasAssigned = (deployment) => Boolean(deployment.aliasAssigned);
     var isAliasError = (deployment) => Boolean(deployment.aliasError);
   }
@@ -163800,7 +163805,7 @@ var require_package4 = __commonJS({
   "node_modules/@vercel/client/package.json"(exports2, module2) {
     module2.exports = {
       name: "@vercel/client",
-      version: "18.11.2",
+      version: "18.13.0",
       main: "dist/index.js",
       typings: "dist/index.d.ts",
       homepage: "https://vercel.com",
@@ -163837,9 +163842,9 @@ var require_package4 = __commonJS({
         querystring: "^0.2.0",
         "sleep-promise": "8.0.1",
         "tar-fs": "1.16.3",
-        "@vercel/error-utils": "2.2.1",
+        "@vercel/build-utils": "15.7.0",
         "@vercel/routing-utils": "6.6.1",
-        "@vercel/build-utils": "15.3.0"
+        "@vercel/error-utils": "2.2.1"
       },
       scripts: {
         build: "node ../../utils/build.mjs",
@@ -167969,7 +167974,7 @@ globstar while`, file, fr3, pattern, pr4, swallowee), this.matchOne(file.slice(f
         let { pattern, functionConfig: fn4 } = match2, serviceName = typeof config?.serviceName == "string" && config.serviceName !== "" ? config.serviceName : void 0, consumer = sanitizeConsumerName(serviceName ? `${serviceName}~${pattern}` : pattern), experimentalTriggers = fn4.experimentalTriggers?.map((trigger) => trigger.type === "queue/v2beta" ? { ...trigger, consumer } : trigger);
         if (experimentalTriggers && experimentalTriggers.length > 1 && experimentalTriggers.some((t3) => t3.type === "queue/v2beta")) throw new Error(`functions["${pattern}"].experimentalTriggers can only have one item for queue/v2beta`);
         if (isScheduleEntrypoint && experimentalTriggers !== void 0 && !(experimentalTriggers.length === 1 && experimentalTriggers[0]?.type === "schedule/v1beta")) throw new Error(`functions["${pattern}"].experimentalTriggers conflicts with the schedule entrypoint trigger`);
-        return { architecture: fn4.architecture, memory: fn4.memory, maxDuration: fn4.maxDuration, affinity: fn4.affinity, maxConcurrency: fn4.maxConcurrency, regions: fn4.regions, functionFailoverRegions: fn4.functionFailoverRegions, experimentalTriggers: isScheduleEntrypoint ? [{ type: "schedule/v1beta" }] : experimentalTriggers, supportsCancellation: fn4.supportsCancellation };
+        return { architecture: fn4.architecture, memory: fn4.memory, maxDuration: fn4.maxDuration, affinity: fn4.affinity, maxConcurrency: fn4.maxConcurrency, regions: fn4.regions, functionFailoverRegions: fn4.functionFailoverRegions, experimentalTriggers: isScheduleEntrypoint ? [{ type: "schedule/v1beta" }] : experimentalTriggers, supportsCancellation: fn4.supportsCancellation, perimeter: fn4.perimeter };
       }
       return isScheduleEntrypoint ? { experimentalTriggers: [{ type: "schedule/v1beta" }] } : {};
     }
@@ -167978,6 +167983,7 @@ globstar while`, file, fr3, pattern, pr4, swallowee), this.matchOne(file.slice(f
     var import_yazl;
     var import_minimatch;
     var import_fs_extra3;
+    var PERIMETER_ID_PATTERN;
     var Lambda2;
     var sema;
     var mtime;
@@ -167988,9 +167994,10 @@ globstar while`, file, fr3, pattern, pr4, swallowee), this.matchOne(file.slice(f
       import_async_sema3 = __toESM2(require_async_sema()), import_yazl = __toESM2(require_yazl()), import_minimatch = __toESM2(require_minimatch2()), import_fs_extra3 = __toESM2(require_lib14());
       init_download();
       init_stream_to_buffer();
+      PERIMETER_ID_PATTERN = /^pmtr_[a-z0-9]{28}$/;
       Lambda2 = class {
         constructor(opts) {
-          let { handler: handler15, runtime: runtime2, runtimeLanguage, maxDuration, affinity, maxConcurrency, architecture, memory, environment = {}, allowQuery, regions, functionFailoverRegions, supportsMultiPayloads, supportsWrapper, supportsResponseStreaming, experimentalResponseStreaming, operationType, framework, experimentalTriggers, supportsCancellation, shouldDisableAutomaticFetchInstrumentation } = opts;
+          let { handler: handler15, runtime: runtime2, runtimeLanguage, maxDuration, affinity, maxConcurrency, architecture, memory, environment = {}, allowQuery, regions, functionFailoverRegions, supportsMultiPayloads, supportsWrapper, supportsResponseStreaming, experimentalResponseStreaming, operationType, framework, experimentalTriggers, supportsCancellation, perimeter, shouldDisableAutomaticFetchInstrumentation } = opts;
           if ("files" in opts && (0, import_assert5.default)(typeof opts.files == "object", '"files" must be an object'), "zipBuffer" in opts && (0, import_assert5.default)(Buffer.isBuffer(opts.zipBuffer), '"zipBuffer" must be a Buffer'), (0, import_assert5.default)(typeof handler15 == "string", '"handler" is not a string'), (0, import_assert5.default)(typeof runtime2 == "string", '"runtime" is not a string'), (0, import_assert5.default)(typeof environment == "object", '"environment" is not an object'), architecture !== void 0 && (0, import_assert5.default)(architecture === "x86_64" || architecture === "arm64", '"architecture" must be either "x86_64" or "arm64"'), runtimeLanguage !== void 0 && (0, import_assert5.default)(runtimeLanguage === "rust" || runtimeLanguage === "go", '"runtimeLanguage" is invalid. Valid options: "rust", "go"'), "experimentalAllowBundling" in opts && opts.experimentalAllowBundling !== void 0 && (0, import_assert5.default)(typeof opts.experimentalAllowBundling == "boolean", '"experimentalAllowBundling" is not a boolean'), memory !== void 0 && (0, import_assert5.default)(typeof memory == "number", '"memory" is not a number'), maxDuration !== void 0 && (0, import_assert5.default)(typeof maxDuration == "number" || maxDuration === "max", '"maxDuration" is not a number or "max"'), affinity !== void 0 && (0, import_assert5.default)(typeof affinity == "object" && affinity !== null && affinity.mode === "strict" && Object.keys(affinity).length === 1, '"affinity" must be an object with only `mode: "strict"`'), validateMaxConcurrency(maxConcurrency), allowQuery !== void 0 && ((0, import_assert5.default)(Array.isArray(allowQuery), '"allowQuery" is not an Array'), (0, import_assert5.default)(allowQuery.every((q7) => typeof q7 == "string"), '"allowQuery" is not a string Array')), supportsMultiPayloads !== void 0 && (0, import_assert5.default)(typeof supportsMultiPayloads == "boolean", '"supportsMultiPayloads" is not a boolean'), supportsWrapper !== void 0 && (0, import_assert5.default)(typeof supportsWrapper == "boolean", '"supportsWrapper" is not a boolean'), regions !== void 0 && ((0, import_assert5.default)(Array.isArray(regions), '"regions" is not an Array'), (0, import_assert5.default)(regions.every((r13) => typeof r13 == "string"), '"regions" is not a string Array')), functionFailoverRegions !== void 0 && ((0, import_assert5.default)(Array.isArray(functionFailoverRegions), '"functionFailoverRegions" is not an Array'), (0, import_assert5.default)(functionFailoverRegions.every((r13) => typeof r13 == "string"), '"functionFailoverRegions" is not a string Array')), framework !== void 0 && ((0, import_assert5.default)(typeof framework == "object", '"framework" is not an object'), (0, import_assert5.default)(typeof framework.slug == "string", '"framework.slug" is not a string'), framework.version !== void 0 && (0, import_assert5.default)(typeof framework.version == "string", '"framework.version" is not a string')), experimentalTriggers !== void 0) {
             (0, import_assert5.default)(Array.isArray(experimentalTriggers), '"experimentalTriggers" is not an Array');
             for (let i6 = 0; i6 < experimentalTriggers.length; i6++) {
@@ -167998,7 +168005,7 @@ globstar while`, file, fr3, pattern, pr4, swallowee), this.matchOne(file.slice(f
               (0, import_assert5.default)(typeof trigger == "object" && trigger !== null, `${prefix} is not an object`), (0, import_assert5.default)(trigger.type === "queue/v1beta" || trigger.type === "queue/v2beta" || trigger.type === "schedule/v1beta", `${prefix}.type must be "queue/v1beta", "queue/v2beta", or "schedule/v1beta"`), (trigger.type === "queue/v1beta" || trigger.type === "queue/v2beta") && ((0, import_assert5.default)(typeof trigger.topic == "string", `${prefix}.topic is required and must be a string`), (0, import_assert5.default)(trigger.topic.length > 0, `${prefix}.topic cannot be empty`), (0, import_assert5.default)(typeof trigger.consumer == "string", `${prefix}.consumer is required and must be a string`), (0, import_assert5.default)(trigger.consumer.length > 0, `${prefix}.consumer cannot be empty`), trigger.maxDeliveries !== void 0 && ((0, import_assert5.default)(typeof trigger.maxDeliveries == "number", `${prefix}.maxDeliveries must be a number`), (0, import_assert5.default)(Number.isInteger(trigger.maxDeliveries) && trigger.maxDeliveries >= 1, `${prefix}.maxDeliveries must be at least 1`)), trigger.retryAfterSeconds !== void 0 && ((0, import_assert5.default)(typeof trigger.retryAfterSeconds == "number", `${prefix}.retryAfterSeconds must be a number`), (0, import_assert5.default)(trigger.retryAfterSeconds > 0, `${prefix}.retryAfterSeconds must be a positive number`)), trigger.initialDelaySeconds !== void 0 && ((0, import_assert5.default)(typeof trigger.initialDelaySeconds == "number", `${prefix}.initialDelaySeconds must be a number`), (0, import_assert5.default)(trigger.initialDelaySeconds >= 0, `${prefix}.initialDelaySeconds must be a non-negative number`)), trigger.maxConcurrency !== void 0 && ((0, import_assert5.default)(typeof trigger.maxConcurrency == "number", `${prefix}.maxConcurrency must be a number`), (0, import_assert5.default)(Number.isInteger(trigger.maxConcurrency) && trigger.maxConcurrency >= 1, `${prefix}.maxConcurrency must be at least 1`)));
             }
           }
-          supportsCancellation !== void 0 && (0, import_assert5.default)(typeof supportsCancellation == "boolean", '"supportsCancellation" is not a boolean'), this.type = "Lambda", this.operationType = operationType, this.files = "files" in opts ? opts.files : void 0, this.handler = handler15, this.runtime = runtime2, this.runtimeLanguage = runtimeLanguage, this.architecture = getDefaultLambdaArchitecture(architecture), this.memory = memory, this.maxDuration = maxDuration, this.affinity = affinity, this.maxConcurrency = maxConcurrency, this.environment = environment, this.allowQuery = allowQuery, this.regions = regions, this.functionFailoverRegions = functionFailoverRegions, this.zipBuffer = "zipBuffer" in opts ? opts.zipBuffer : void 0, this.supportsMultiPayloads = supportsMultiPayloads, this.supportsWrapper = supportsWrapper, this.supportsResponseStreaming = supportsResponseStreaming ?? experimentalResponseStreaming, this.framework = framework, this.experimentalAllowBundling = "experimentalAllowBundling" in opts ? opts.experimentalAllowBundling : void 0, this.experimentalTriggers = experimentalTriggers, this.supportsCancellation = supportsCancellation, this.shouldDisableAutomaticFetchInstrumentation = shouldDisableAutomaticFetchInstrumentation;
+          supportsCancellation !== void 0 && (0, import_assert5.default)(typeof supportsCancellation == "boolean", '"supportsCancellation" is not a boolean'), perimeter !== void 0 && (0, import_assert5.default)(typeof perimeter == "string" && PERIMETER_ID_PATTERN.test(perimeter), '"perimeter" must be a perimeter ID ("pmtr_" followed by 28 lowercase letters or digits)'), this.type = "Lambda", this.operationType = operationType, this.files = "files" in opts ? opts.files : void 0, this.handler = handler15, this.runtime = runtime2, this.runtimeLanguage = runtimeLanguage, this.architecture = getDefaultLambdaArchitecture(architecture), this.memory = memory, this.maxDuration = maxDuration, this.affinity = affinity, this.maxConcurrency = maxConcurrency, this.environment = environment, this.allowQuery = allowQuery, this.regions = regions, this.functionFailoverRegions = functionFailoverRegions, this.zipBuffer = "zipBuffer" in opts ? opts.zipBuffer : void 0, this.supportsMultiPayloads = supportsMultiPayloads, this.supportsWrapper = supportsWrapper, this.supportsResponseStreaming = supportsResponseStreaming ?? experimentalResponseStreaming, this.framework = framework, this.experimentalAllowBundling = "experimentalAllowBundling" in opts ? opts.experimentalAllowBundling : void 0, this.experimentalTriggers = experimentalTriggers, this.supportsCancellation = supportsCancellation, this.perimeter = perimeter, this.shouldDisableAutomaticFetchInstrumentation = shouldDisableAutomaticFetchInstrumentation;
         }
         async createZip() {
           let { zipBuffer } = this;
@@ -172490,7 +172497,7 @@ ${codeblock}`, options);
       }
       return null;
     }
-    async function readConfigFile(files) {
+    async function readConfigFile(files, { silent = false } = {}) {
       files = Array.isArray(files) ? files : [files];
       for (let name of files) {
         let data = await readFileOrNull(name);
@@ -172504,7 +172511,7 @@ ${codeblock}`, options);
               return import_js_yaml9.default.safeLoadAll(str2, (doc) => docs.push(doc), { filename: name }), docs.at(-1) ?? null;
             }
           } catch {
-            console.log(`Error while parsing config file: "${name}"`);
+            silent || console.log(`Error while parsing config file: "${name}"`);
           }
         }
       }
@@ -173507,7 +173514,7 @@ ${codeblock}`, options);
           if (usedPin && pin) {
             let pinField = pin.source === "devEngines" ? "package.json#devEngines.packageManager" : `package.json#packageManager ${packageJsonPackageManager}`;
             console.log(`Detected \`${detectedLockfile}\` ${versionString}generated by ${detectedPackageManager} from ${pinField}`);
-          } else console.log(usedEnginesSelector ? `Detected \`${detectedLockfile}\` ${versionString}generated by ${detectedPackageManager} from package.json#engines.pnpm ${packageJsonEngines?.pnpm}` : detectedV9PnpmLockfile ? `Detected \`${detectedLockfile}\` ${lockfileVersion} which may be generated by pnpm@9.x, pnpm@10.x, or pnpm@11.x
+          } else console.log(usedEnginesSelector ? `Detected \`${detectedLockfile}\` ${versionString}generated by ${detectedPackageManager} from package.json#engines.pnpm ${packageJsonEngines?.pnpm}` : detectedV9PnpmLockfile ? `Detected \`${detectedLockfile}\` ${lockfileVersion} which may be generated by pnpm@9.x, pnpm@10.x, pnpm@11.x, or pnpm@12.x
 Using ${detectedPackageManager} based on project creation date
 To use a different version, set package.json#packageManager or package.json#devEngines.packageManager` : `Detected \`${detectedLockfile}\` ${versionString}generated by ${detectedPackageManager}`);
         }
@@ -174107,10 +174114,16 @@ To use a different version, set package.json#packageManager or package.json#devE
       if (!GLOB_MAGIC.test(path92)) return path92 === "" ? "**" : `${path92}/**`;
     }
     async function getDaemonRoots(context2) {
-      return context2 ? Promise.all(Object.entries(context2.daemons).map(async ([name, daemon]) => {
-        let root5 = (0, import_path122.resolve)(context2.projectRoot, daemon.root), entrypoint = (0, import_path122.resolve)(root5, daemon.entrypoint), [realRoot, realEntrypoint] = await Promise.all([(0, import_promises22.realpath)(root5), (0, import_promises22.realpath)(entrypoint)]);
+      return context2 ? (await Promise.all(Object.entries(context2.daemons).map(async ([name, daemon]) => {
+        if (daemon.root === void 0) return;
+        let root5 = (0, import_path122.resolve)(context2.projectRoot, daemon.root);
+        if (daemon.entrypoint === void 0) {
+          let realRoot2 = await realpathOrSelf(root5);
+          return { kind: "daemon", name, root: root5, realRoot: realRoot2 };
+        }
+        let entrypoint = (0, import_path122.resolve)(root5, daemon.entrypoint), [realRoot, realEntrypoint] = await Promise.all([(0, import_promises22.realpath)(root5), (0, import_promises22.realpath)(entrypoint)]);
         return { kind: "daemon", name, root: root5, realRoot, entrypoint, realEntrypoint };
-      })) : [];
+      }))).filter((root5) => root5 !== void 0) : [];
     }
     async function getServiceRoots(context2, serviceName) {
       return context2 ? Promise.all(context2.services.filter((service) => service.name !== serviceName).map(async (service) => {
@@ -174141,7 +174154,7 @@ To use a different version, set package.json#packageManager or package.json#devE
       "use strict";
       EdgeFunction = class {
         constructor(params) {
-          this.type = "EdgeFunction", this.name = params.name, this.deploymentTarget = params.deploymentTarget, this.entrypoint = params.entrypoint, this.files = params.files, this.assets = params.assets, this.regions = params.regions, this.framework = params.framework, this.environment = params.environment;
+          this.type = "EdgeFunction", this.name = params.name, this.deploymentTarget = params.deploymentTarget, this.entrypoint = params.entrypoint, this.files = params.files, this.assets = params.assets, this.regions = params.regions, this.framework = params.framework, this.environment = params.environment, this.perimeter = params.perimeter;
         }
       };
     } });
@@ -174153,7 +174166,7 @@ To use a different version, set package.json#packageManager or package.json#devE
       init_max_concurrency();
       ContainerImage = class {
         constructor(params) {
-          validateMaxConcurrency(params.maxConcurrency), this.type = "ContainerImage", this.files = params.files, this.handler = params.handler, this.runtime = params.runtime, this.command = params.command, this.environment = params.environment ?? {}, this.architecture = params.architecture, this.memory = params.memory, this.maxDuration = params.maxDuration, this.affinity = params.affinity, this.maxConcurrency = params.maxConcurrency, this.regions = params.regions, this.functionFailoverRegions = params.functionFailoverRegions, this.experimentalTriggers = params.experimentalTriggers, this.supportsCancellation = params.supportsCancellation;
+          validateMaxConcurrency(params.maxConcurrency), this.type = "ContainerImage", this.files = params.files, this.handler = params.handler, this.runtime = params.runtime, this.command = params.command, this.image = params.image, this.environment = params.environment ?? {}, this.architecture = params.architecture, this.memory = params.memory, this.maxDuration = params.maxDuration, this.affinity = params.affinity, this.maxConcurrency = params.maxConcurrency, this.regions = params.regions, this.functionFailoverRegions = params.functionFailoverRegions, this.experimentalTriggers = params.experimentalTriggers, this.supportsCancellation = params.supportsCancellation, this.perimeter = params.perimeter;
         }
       };
     } });
@@ -174209,7 +174222,7 @@ To use a different version, set package.json#packageManager or package.json#devE
       "use strict";
       init_max_duration();
       init_max_concurrency();
-      triggerEventSchemaV1 = { type: "object", properties: { type: { type: "string", const: "queue/v1beta" }, topic: { type: "string", minLength: 1 }, consumer: { type: "string", minLength: 1 }, maxDeliveries: { type: "number", minimum: 1 }, retryAfterSeconds: { type: "number", exclusiveMinimum: 0 }, initialDelaySeconds: { type: "number", minimum: 0 }, maxConcurrency: { type: "number", minimum: 1 } }, required: ["type", "topic", "consumer"], additionalProperties: false }, triggerEventSchemaV2 = { type: "object", properties: { type: { type: "string", const: "queue/v2beta" }, topic: { type: "string", minLength: 1 }, maxDeliveries: { type: "number", minimum: 1 }, retryAfterSeconds: { type: "number", exclusiveMinimum: 0 }, initialDelaySeconds: { type: "number", minimum: 0 }, maxConcurrency: { type: "number", minimum: 1 } }, required: ["type", "topic"], additionalProperties: false }, scheduleTriggerEventSchemaV1 = { type: "object", properties: { type: { type: "string", const: "schedule/v1beta" } }, required: ["type"], additionalProperties: false }, triggerEventSchema = { oneOf: [triggerEventSchemaV1, triggerEventSchemaV2, scheduleTriggerEventSchemaV1] }, getFunctionsSchema = () => ({ type: "object", minProperties: 1, maxProperties: 50, additionalProperties: false, patternProperties: { "^.{1,256}$": { type: "object", additionalProperties: false, properties: { architecture: { type: "string", enum: ["x86_64", "arm64"] }, runtime: { type: "string", maxLength: 256 }, memory: { minimum: 128, maximum: 10240 }, maxDuration: getMaxDurationSchema(), affinity: { type: "object", additionalProperties: false, required: ["mode"], properties: { mode: { type: "string", const: "strict" } } }, maxConcurrency: { type: "integer", minimum: 1, maximum: MAX_CONCURRENCY }, regions: { type: "array", items: { type: "string" } }, functionFailoverRegions: { type: "array", items: { type: "string" } }, includeFiles: { type: "string", maxLength: 256 }, excludeFiles: { type: "string", maxLength: 256 }, installCommand: { type: "string", maxLength: 256 }, experimentalTriggers: { type: "array", items: triggerEventSchema }, supportsCancellation: { type: "boolean" } } } } }), functionsSchema = getFunctionsSchema(), buildsSchema = { type: "array", minItems: 0, maxItems: 128, items: { type: "object", additionalProperties: false, required: ["use"], properties: { src: { type: "string", minLength: 1, maxLength: 4096 }, use: { type: "string", minLength: 3, maxLength: 256 }, config: { type: "object" } } } }, packageManifestSchema = { type: "object", required: ["runtime", "dependencies"], additionalProperties: false, properties: { version: { type: "string", description: 'Manifest schema version, e.g. "20260304".' }, runtime: { type: "string", description: 'Runtime identifier, e.g. "python", "node".' }, framework: { type: "string", description: 'Detected framework slug, e.g. "fastapi", "flask", "hono".' }, serviceType: { type: "string", description: 'Deployment topology for service builds: "web", "schedule", "queue", or "workflow".' }, buildType: { type: "string", enum: ["app", "api-dir", "middleware"], description: 'What triggered this build: "app" (full application build), "api-dir" (api/ directory build), or "middleware" (middleware build).' }, runtimeVersion: { type: "object", additionalProperties: false, required: ["resolved"], properties: { requested: { type: "string", description: 'Version constraint from the project manifest, e.g. ">=3.10".' }, requestedSource: { type: "string", description: 'File that declared the constraint, e.g. "pyproject.toml".' }, resolved: { type: "string", description: 'Actual resolved version, e.g. "3.12".' } } }, dependencies: { type: "array", items: { type: "object", required: ["name", "type", "scopes", "resolved"], additionalProperties: false, properties: { name: { type: "string" }, type: { type: "string", enum: ["direct", "transitive", "peer"] }, scopes: { type: "array", items: { type: "string" }, description: 'Dependency groups this package belongs to, e.g. ["main", "dev"].' }, requested: { type: "string", description: 'Version specifier as declared, e.g. "flask>=2.0".' }, resolved: { type: "string", description: 'Resolved version, e.g. "3.1.0".' }, source: { type: "string", description: 'Package source type, e.g. "registry", "git", "path".' }, sourceUrl: { type: "string", description: 'Source URL, e.g. "https://pypi.org".' } } } } } };
+      triggerEventSchemaV1 = { type: "object", properties: { type: { type: "string", const: "queue/v1beta" }, topic: { type: "string", minLength: 1 }, consumer: { type: "string", minLength: 1 }, maxDeliveries: { type: "number", minimum: 1 }, retryAfterSeconds: { type: "number", exclusiveMinimum: 0 }, initialDelaySeconds: { type: "number", minimum: 0 }, maxConcurrency: { type: "number", minimum: 1 } }, required: ["type", "topic", "consumer"], additionalProperties: false }, triggerEventSchemaV2 = { type: "object", properties: { type: { type: "string", const: "queue/v2beta" }, topic: { type: "string", minLength: 1 }, maxDeliveries: { type: "number", minimum: 1 }, retryAfterSeconds: { type: "number", exclusiveMinimum: 0 }, initialDelaySeconds: { type: "number", minimum: 0 }, maxConcurrency: { type: "number", minimum: 1 } }, required: ["type", "topic"], additionalProperties: false }, scheduleTriggerEventSchemaV1 = { type: "object", properties: { type: { type: "string", const: "schedule/v1beta" } }, required: ["type"], additionalProperties: false }, triggerEventSchema = { oneOf: [triggerEventSchemaV1, triggerEventSchemaV2, scheduleTriggerEventSchemaV1] }, getFunctionsSchema = () => ({ type: "object", minProperties: 1, maxProperties: 50, additionalProperties: false, patternProperties: { "^.{1,256}$": { type: "object", additionalProperties: false, properties: { architecture: { type: "string", enum: ["x86_64", "arm64"] }, runtime: { type: "string", maxLength: 256 }, memory: { minimum: 128, maximum: 10240 }, maxDuration: getMaxDurationSchema(), affinity: { type: "object", additionalProperties: false, required: ["mode"], properties: { mode: { type: "string", const: "strict" } } }, maxConcurrency: { type: "integer", minimum: 1, maximum: MAX_CONCURRENCY }, regions: { type: "array", items: { type: "string" } }, functionFailoverRegions: { type: "array", items: { type: "string" } }, includeFiles: { type: "string", maxLength: 256 }, excludeFiles: { type: "string", maxLength: 256 }, installCommand: { type: "string", maxLength: 256 }, experimentalTriggers: { type: "array", items: triggerEventSchema }, supportsCancellation: { type: "boolean" }, perimeter: { type: "string", pattern: "^pmtr_[a-z0-9]{28}$" } } } } }), functionsSchema = getFunctionsSchema(), buildsSchema = { type: "array", minItems: 0, maxItems: 128, items: { type: "object", additionalProperties: false, required: ["use"], properties: { src: { type: "string", minLength: 1, maxLength: 4096 }, use: { type: "string", minLength: 3, maxLength: 256 }, config: { type: "object" } } } }, packageManifestSchema = { type: "object", required: ["runtime", "dependencies"], additionalProperties: false, properties: { version: { type: "string", description: 'Manifest schema version, e.g. "20260304".' }, runtime: { type: "string", description: 'Runtime identifier, e.g. "python", "node".' }, framework: { type: "string", description: 'Detected framework slug, e.g. "fastapi", "flask", "hono".' }, serviceType: { type: "string", description: 'Deployment topology for service builds: "web", "schedule", "queue", or "workflow".' }, buildType: { type: "string", enum: ["app", "api-dir", "middleware", "daemon"], description: 'What triggered this build: "app" (full application build), "api-dir" (api/ directory build), "middleware" (middleware build), or "daemon" (vercel.json daemon build).' }, runtimeVersion: { type: "object", additionalProperties: false, required: ["resolved"], properties: { requested: { type: "string", description: 'Version constraint from the project manifest, e.g. ">=3.10".' }, requestedSource: { type: "string", description: 'File that declared the constraint, e.g. "pyproject.toml".' }, resolved: { type: "string", description: 'Actual resolved version, e.g. "3.12".' } } }, dependencies: { type: "array", items: { type: "object", required: ["name", "type", "scopes", "resolved"], additionalProperties: false, properties: { name: { type: "string" }, type: { type: "string", enum: ["direct", "transitive", "peer"] }, scopes: { type: "array", items: { type: "string" }, description: 'Dependency groups this package belongs to, e.g. ["main", "dev"].' }, requested: { type: "string", description: 'Version specifier as declared, e.g. "flask>=2.0".' }, resolved: { type: "string", description: 'Resolved version, e.g. "3.1.0".' }, source: { type: "string", description: 'Package source type, e.g. "registry", "git", "path".' }, sourceUrl: { type: "string", description: 'Source URL, e.g. "https://pypi.org".' } } } } } };
     } });
     var package_manifest_exports = {};
     __export2(package_manifest_exports, { MANIFEST_FILENAME: () => MANIFEST_FILENAME, MANIFEST_VERSION: () => MANIFEST_VERSION, createDiagnostics: () => createDiagnostics, manifestPath: () => manifestPath, writeProjectManifest: () => writeProjectManifest });
@@ -177421,27 +177434,43 @@ ${entrypointsForMessage}`);
       "use strict";
       INTERNAL_SERVICE_PREFIX = "/_svc", SERVICE_NAME_PATTERN = "^[a-z]([a-z_-]*[a-z])?$";
     } });
-    var schedule_path_utils_exports = {};
-    __export2(schedule_path_utils_exports, { SCHEDULE_FUNCTION_PREFIX: () => SCHEDULE_FUNCTION_PREFIX, getScheduleFunctionPath: () => getScheduleFunctionPath });
-    function getScheduleFunctionPath(entrypointSegments) {
-      if (entrypointSegments.length === 0 || entrypointSegments.some((segment) => !segment || segment === "." || segment === ".." || segment.includes("/") || segment.includes("\\"))) throw new Error("Schedule function paths require safe, non-empty segments");
-      return [SCHEDULE_FUNCTION_PREFIX, ...entrypointSegments].join("/");
-    }
-    var SCHEDULE_FUNCTION_PREFIX;
-    var init_schedule_path_utils = __esm2({ "src/schedule-path-utils.ts"() {
-      "use strict";
-      SCHEDULE_FUNCTION_PREFIX = "_vercel/schedules";
-    } });
     var schedules_exports = {};
-    __export2(schedules_exports, { getNamedSchedules: () => getNamedSchedules, toScheduleRecord: () => toScheduleRecord });
+    __export2(schedules_exports, { SCHEDULES_FUNCTION_PATH: () => SCHEDULES_FUNCTION_PATH, getNamedSchedules: () => getNamedSchedules, getScheduleFunction: () => getScheduleFunction, getServiceScheduleName: () => getServiceScheduleName, isServiceSchedule: () => isServiceSchedule, toScheduleRecord: () => toScheduleRecord });
+    function isServiceSchedule(schedule2) {
+      return "entrypoint" in schedule2 || "run" in schedule2;
+    }
     function getNamedSchedules(schedules) {
       return Object.entries(schedules ?? {}).map(([name, schedule2]) => ({ name, ...schedule2 }));
+    }
+    function getServiceScheduleName(service, name) {
+      let deployedName = `${service}.${name}`;
+      return deployedName.length <= MAX_SCHEDULE_NAME_LENGTH && SCHEDULE_NAME_RE.test(deployedName) ? { deployedName } : { deployedName, error: `the schedule name "${deployedName}" is invalid. Names can have at most ${MAX_SCHEDULE_NAME_LENGTH} characters, and contain only letters, numbers, ".", "_" and "-".` };
+    }
+    function formatMaxDuration(seconds) {
+      return seconds % 3600 === 0 ? `${seconds / 3600}h` : seconds % 60 === 0 ? `${seconds / 60}m` : `${seconds}s`;
+    }
+    function getScheduleFunction(maxDuration, regions) {
+      let sortedRegions = regions && [...new Set(regions)].sort(), parts = [...sortedRegions ?? [], ...maxDuration === null ? [] : [formatMaxDuration(maxDuration)]], path92 = [SCHEDULES_FUNCTION_PATH, ...parts].join("-");
+      if (!(sortedRegions ?? []).every((region) => REGION_ID_RE.test(region)) || path92.length > MAX_FUNCTION_NAME_LENGTH) {
+        let hash = (0, import_crypto11.createHash)("sha256").update(JSON.stringify([maxDuration, sortedRegions])).digest("hex").slice(0, 8);
+        path92 = `${SCHEDULES_FUNCTION_PATH}-${hash}`;
+      }
+      return { path: path92, ...maxDuration !== null && { maxDuration }, ...sortedRegions !== null && { regions: sortedRegions } };
     }
     function toScheduleRecord(schedules) {
       return Object.fromEntries(schedules.map(({ name, ...schedule2 }) => [name, schedule2]));
     }
+    var import_crypto11;
+    var SCHEDULE_NAME_RE;
+    var MAX_SCHEDULE_NAME_LENGTH;
+    var SCHEDULES_FUNCTION_PATH;
+    var REGION_ID_RE;
+    var MAX_FUNCTION_NAME_LENGTH;
     var init_schedules = __esm2({ "src/schedules.ts"() {
       "use strict";
+      import_crypto11 = require("crypto");
+      SCHEDULE_NAME_RE = /^[0-9A-Za-z][0-9A-Za-z._-]*$/, MAX_SCHEDULE_NAME_LENGTH = 256;
+      SCHEDULES_FUNCTION_PATH = "schedules", REGION_ID_RE = /^[a-z]{3}[0-9]$/, MAX_FUNCTION_NAME_LENGTH = 64;
     } });
     var dockerfile_entrypoint_exports = {};
     __export2(dockerfile_entrypoint_exports, { DOCKERFILE_STAGE_HINT: () => DOCKERFILE_STAGE_HINT, isValidDockerfileStage: () => isValidDockerfileStage, splitDockerfileEntrypoint: () => splitDockerfileEntrypoint });
@@ -177460,7 +177489,14 @@ ${entrypointsForMessage}`);
       DOCKERFILE_STAGE_HINT = "A stage after `#` must start with a lowercase letter and contain only lowercase letters, digits, `.`, `_` and `-`, up to 256 characters.";
     } });
     var daemons_exports = {};
-    __export2(daemons_exports, { DAEMON_NAME_PATTERN: () => DAEMON_NAME_PATTERN, getDaemonImageRepository: () => getDaemonImageRepository, getDaemonNames: () => getDaemonNames });
+    __export2(daemons_exports, { DAEMON_NAME_PATTERN: () => DAEMON_NAME_PATTERN, SERVICE_IMAGE_BUILD_SETTINGS: () => SERVICE_IMAGE_BUILD_SETTINGS, VCR_IMAGE_PATTERN: () => VCR_IMAGE_PATTERN, getDaemonImageRepository: () => getDaemonImageRepository, getDaemonNames: () => getDaemonNames, getVcrImageProblem: () => getVcrImageProblem, normalizeVcrImageRef: () => normalizeVcrImageRef });
+    function getVcrImageProblem(image) {
+      if (typeof image != "string" || !image.startsWith("vcr.vercel.com/")) return `must come from Vercel Container Registry, such as "${VCR_IMAGE_EXAMPLE}". Other registries aren't supported.`;
+      if (!(image.length <= 1024 && new RegExp(VCR_IMAGE_PATTERN).test(image))) return 'must be in the form "vcr.vercel.com/<team>/<project>/<repository>", optionally followed by ":<tag>" or "@sha256:<digest>".';
+    }
+    function normalizeVcrImageRef(image) {
+      return image.includes("@") ? image : image.indexOf(":", image.lastIndexOf("/") + 1) === -1 ? `${image}:latest` : image;
+    }
     function getDaemonNames(config) {
       let daemons = config?.daemons;
       return typeof daemons != "object" || daemons === null || Array.isArray(daemons) ? [] : Object.keys(daemons);
@@ -177469,16 +177505,20 @@ ${entrypointsForMessage}`);
       return `daemon.${name.replace(/-+/g, "-")}`;
     }
     var DAEMON_NAME_PATTERN;
+    var VCR_IMAGE_PATTERN;
+    var VCR_IMAGE_EXAMPLE;
+    var SERVICE_IMAGE_BUILD_SETTINGS;
     var init_daemons = __esm2({ "src/daemons.ts"() {
       "use strict";
-      DAEMON_NAME_PATTERN = "^[a-z]+(?:(?:_|__|-+)[a-z]+)*$";
+      DAEMON_NAME_PATTERN = "^[a-z]+(?:(?:_|__|-+)[a-z]+)*$", VCR_IMAGE_PATTERN = "^vcr\\.vercel\\.com(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*){3}(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$", VCR_IMAGE_EXAMPLE = "vcr.vercel.com/<team>/<project>/<repository>:<tag>";
+      SERVICE_IMAGE_BUILD_SETTINGS = ["entrypoint", "framework", "installCommand", "buildCommand", "devCommand", "outputDirectory"];
     } });
     var stream_to_digest_async_exports = {};
     __export2(stream_to_digest_async_exports, { sha256: () => sha256, streamToDigestAsync: () => streamToDigestAsync });
     async function streamToDigestAsync(stream) {
       return await new Promise((resolve42, reject) => {
         stream.once("error", reject);
-        let count = 0, sha2562 = (0, import_crypto12.createHash)("sha256"), md53 = (0, import_crypto12.createHash)("md5");
+        let count = 0, sha2562 = (0, import_crypto22.createHash)("sha256"), md53 = (0, import_crypto22.createHash)("md5");
         stream.on("end", () => {
           let res = { sha256: sha2562.digest("hex"), md5: md53.digest("hex"), size: count };
           resolve42(res);
@@ -177492,12 +177532,12 @@ ${entrypointsForMessage}`);
       });
     }
     function sha256(value) {
-      return (0, import_crypto12.createHash)("sha256").update(value).digest("hex");
+      return (0, import_crypto22.createHash)("sha256").update(value).digest("hex");
     }
-    var import_crypto12;
+    var import_crypto22;
     var init_stream_to_digest_async = __esm2({ "src/fs/stream-to-digest-async.ts"() {
       "use strict";
-      import_crypto12 = require("crypto");
+      import_crypto22 = require("crypto");
     } });
     var EMPTY_DISCOVERY;
     var init_types22 = __esm2({ "src/static-files/types.ts"() {
@@ -177691,7 +177731,7 @@ ${entrypointsForMessage}`);
     var __toESM22 = (mod, isNodeMode, target) => (target = mod != null ? __create22(__getProtoOf22(mod)) : {}, __copyProps22(isNodeMode || !mod || !mod.__esModule ? __defProp22(target, "default", { value: mod, enumerable: true }) : target, mod));
     var __toCommonJS22 = (mod) => __copyProps22(__defProp22({}, "__esModule", { value: true }), mod);
     var stdin_exports = {};
-    __export22(stdin_exports, { BACKEND_BUILDERS: () => load_import_framework_helpers().BACKEND_BUILDERS, BACKEND_FRAMEWORKS: () => load_import_framework_helpers().BACKEND_FRAMEWORKS, ContainerImage: () => load_import_container_image().ContainerImage, DAEMON_NAME_PATTERN: () => load_import_daemons().DAEMON_NAME_PATTERN, DEFAULT_MAX_DURATION_LIMIT: () => load_import_max_duration().DEFAULT_MAX_DURATION_LIMIT, EMPTY_DISCOVERY: () => load_import_static_files().EMPTY_DISCOVERY, EdgeFunction: () => load_import_edge_function().EdgeFunction, FileBlob: () => load_import_file_blob().default, FileFsRef: () => load_import_file_fs_ref().default, FileRef: () => load_import_file_ref().default, Lambda: () => load_import_lambda().Lambda, NAVIGATION_ACCEPT_RE: () => load_import_static_files().NAVIGATION_ACCEPT_RE, NODE_VERSIONS: () => load_import_node_version2().NODE_VERSIONS, NodejsLambda: () => load_import_nodejs_lambda().NodejsLambda, PYTHON_FRAMEWORKS: () => load_import_framework_helpers().PYTHON_FRAMEWORKS, Prerender: () => load_import_prerender().Prerender, SKIP_MAX_DURATION_LIMIT_ENV: () => load_import_max_duration().SKIP_MAX_DURATION_LIMIT_ENV, UNIFIED_BACKEND_BUILDER: () => load_import_framework_helpers().UNIFIED_BACKEND_BUILDER, buildsSchema: () => load_import_schemas().buildsSchema, cloneEnv: () => load_import_clone_env().cloneEnv, createLambda: () => load_import_lambda().createLambda, createStaticPublishFilter: () => load_import_static_publish_filter().createStaticPublishFilter, debug: () => load_import_debug().default, defaultCachePathGlob: () => load_import_default_cache_path_glob().defaultCachePathGlob, detectPackageManager: () => load_import_run_user_scripts().detectPackageManager, download: () => load_import_download().default, downloadFile: () => load_import_download().downloadFile, execCommand: () => load_import_run_user_scripts().execCommand, findMatchingFunction: () => load_import_lambda().findMatchingFunction, findPackageJson: () => load_import_find_package_json().findPackageJson, functionsSchema: () => load_import_schemas().functionsSchema, generateNodeBuilderFunctions: () => load_import_generate_node_builder_functions().generateNodeBuilderFunctions, generateProjectManifest: () => load_import_node_diagnostics().generateProjectManifest, generateRubyProjectManifest: () => load_import_ruby_diagnostics().generateRubyProjectManifest, getDaemonImageRepository: () => load_import_daemons().getDaemonImageRepository, getDaemonNames: () => load_import_daemons().getDaemonNames, getDiscontinuedNodeVersions: () => load_import_node_version().getDiscontinuedNodeVersions, getEnvForPackageManager: () => load_import_run_user_scripts().getEnvForPackageManager, getExperimentalServiceUrlEnvVars: () => load_import_get_service_url_env_vars().getExperimentalServiceUrlEnvVars, getFunctionsSchema: () => load_import_schemas().getFunctionsSchema, getIgnoreFilter: () => load_import_get_ignore_filter().default, getInstalledPackageVersion: () => load_import_get_installed_package_version().getInstalledPackageVersion, getLambdaOptionsFromFunction: () => load_import_lambda().getLambdaOptionsFromFunction, getLatestNodeVersion: () => load_import_node_version().getLatestNodeVersion, getMaxDurationLimit: () => load_import_max_duration().getMaxDurationLimit, getMaxDurationSchema: () => load_import_max_duration().getMaxDurationSchema, getNodeBinPath: () => load_import_run_user_scripts().getNodeBinPath, getNodeBinPaths: () => load_import_run_user_scripts().getNodeBinPaths, getNodeExecPath: () => load_import_get_node_exec_path().getNodeExecPath, getNodeVersion: () => load_import_run_user_scripts().getNodeVersion, getOrCreateBunBinary: () => load_import_bun_helpers().getOrCreateBunBinary, getPackageJson: () => load_import_read_config_file().getPackageJson, getPathForPackageManager: () => load_import_run_user_scripts().getPathForPackageManager, getPlatformEnv: () => load_import_get_platform_env().getPlatformEnv, getPrefixedEnvVars: () => load_import_get_prefixed_env_vars().getPrefixedEnvVars, getProvidedRuntime: () => load_import_provided_runtime().getProvidedRuntime, getRegExpFromMatchers: () => load_import_middleware_matcher().getRegExpFromMatchers, getScriptName: () => load_import_run_user_scripts().getScriptName, getServiceUrlEnvVars: () => load_import_get_service_url_env_vars().getServiceUrlEnvVars, getSpawnOptions: () => load_import_run_user_scripts().getSpawnOptions, getSupportedBunVersion: () => load_import_node_version().getSupportedBunVersion, getSupportedNodeVersion: () => load_import_node_version().getSupportedNodeVersion, getSymlinkTarget: () => load_import_download().getSymlinkTarget, getWriteableDirectory: () => load_import_get_writable_directory().default, glob: () => load_import_glob().default, hardLinkDir: () => load_import_hard_link_dir().hardLinkDir, installDependencies: () => load_import_run_user_scripts().installDependencies, isBackendBuilder: () => load_import_framework_helpers().isBackendBuilder, isBackendFramework: () => load_import_framework_helpers().isBackendFramework, isBunVersion: () => load_import_node_version().isBunVersion, isDirectory: () => load_import_download().isDirectory, isExperimentalBackendsEnabled: () => load_import_framework_helpers().isExperimentalBackendsEnabled, isExperimentalBackendsWithoutIntrospectionEnabled: () => load_import_framework_helpers().isExperimentalBackendsWithoutIntrospectionEnabled, isExternalSymlink: () => load_import_download().isExternalSymlink, isExternalSymlinkTarget: () => load_import_download().isExternalSymlinkTarget, isNodeBackendFramework: () => load_import_framework_helpers().isNodeBackendFramework, isNodeEntrypoint: () => load_import_node_entrypoint().isNodeEntrypoint, isPackageInstalled: () => load_import_is_package_installed().isPackageInstalled, isPythonFramework: () => load_import_framework_helpers().isPythonFramework, isSymbolicLink: () => load_import_download().isSymbolicLink, normalizePath: () => load_import_normalize_path().normalizePath, packageManifestSchema: () => load_import_schemas().packageManifestSchema, parseGemfileLock: () => load_import_ruby_diagnostics().parseGemfileLock, promoteStaticFiles: () => load_import_static_files().promoteStaticFiles, readConfigFile: () => load_import_read_config_file().readConfigFile, rename: () => load_import_rename().default, resetCustomInstallCommandSet: () => load_import_run_user_scripts().resetCustomInstallCommandSet, resolveBuildConcurrency: () => load_import_resolve_build_concurrency().resolveBuildConcurrency, resolveMiddlewareMatcher: () => load_import_middleware_matcher().resolveMiddlewareMatcher, runBundleInstall: () => load_import_run_user_scripts().runBundleInstall, runCustomInstallCommand: () => load_import_run_user_scripts().runCustomInstallCommand, runNpmInstall: () => load_import_run_user_scripts().runNpmInstall, runPackageJsonScript: () => load_import_run_user_scripts().runPackageJsonScript, runPipInstall: () => load_import_run_user_scripts().runPipInstall, runShellScript: () => load_import_run_user_scripts().runShellScript, sanitizeConsumerName: () => load_import_lambda().sanitizeConsumerName, scanParentDirs: () => load_import_run_user_scripts().scanParentDirs, sha256: () => load_import_stream_to_digest_async().sha256, shouldServe: () => load_import_should_serve().shouldServe, shouldUseExperimentalBackends: () => load_import_framework_helpers().shouldUseExperimentalBackends, spawnAsync: () => load_import_run_user_scripts().spawnAsync, spawnCommand: () => load_import_run_user_scripts().spawnCommand, staticBundleExclusions: () => load_import_static_files().staticBundleExclusions, staticDirectoryRedirects: () => load_import_static_files().staticDirectoryRedirects, staticFallbackRoutes: () => load_import_static_files().staticFallbackRoutes, staticShadowRoutes: () => load_import_static_files().staticShadowRoutes, streamToBuffer: () => load_import_stream_to_buffer().default, streamToBufferChunks: () => load_import_stream_to_buffer().streamToBufferChunks, streamToDigestAsync: () => load_import_stream_to_digest_async().streamToDigestAsync, traverseUpDirectories: () => load_import_find_package_json().traverseUpDirectories, validateNpmrc: () => load_import_validate_npmrc().validateNpmrc, walkParentDirs: () => load_import_find_package_json().walkParentDirs });
+    __export22(stdin_exports, { BACKEND_BUILDERS: () => load_import_framework_helpers().BACKEND_BUILDERS, BACKEND_FRAMEWORKS: () => load_import_framework_helpers().BACKEND_FRAMEWORKS, ContainerImage: () => load_import_container_image().ContainerImage, DAEMON_NAME_PATTERN: () => load_import_daemons().DAEMON_NAME_PATTERN, DEFAULT_MAX_DURATION_LIMIT: () => load_import_max_duration().DEFAULT_MAX_DURATION_LIMIT, EMPTY_DISCOVERY: () => load_import_static_files().EMPTY_DISCOVERY, EdgeFunction: () => load_import_edge_function().EdgeFunction, FileBlob: () => load_import_file_blob().default, FileFsRef: () => load_import_file_fs_ref().default, FileRef: () => load_import_file_ref().default, Lambda: () => load_import_lambda().Lambda, NAVIGATION_ACCEPT_RE: () => load_import_static_files().NAVIGATION_ACCEPT_RE, NODE_VERSIONS: () => load_import_node_version2().NODE_VERSIONS, NodejsLambda: () => load_import_nodejs_lambda().NodejsLambda, PYTHON_FRAMEWORKS: () => load_import_framework_helpers().PYTHON_FRAMEWORKS, Prerender: () => load_import_prerender().Prerender, SERVICE_IMAGE_BUILD_SETTINGS: () => load_import_daemons().SERVICE_IMAGE_BUILD_SETTINGS, SKIP_MAX_DURATION_LIMIT_ENV: () => load_import_max_duration().SKIP_MAX_DURATION_LIMIT_ENV, UNIFIED_BACKEND_BUILDER: () => load_import_framework_helpers().UNIFIED_BACKEND_BUILDER, VCR_IMAGE_PATTERN: () => load_import_daemons().VCR_IMAGE_PATTERN, buildsSchema: () => load_import_schemas().buildsSchema, cloneEnv: () => load_import_clone_env().cloneEnv, createLambda: () => load_import_lambda().createLambda, createStaticPublishFilter: () => load_import_static_publish_filter().createStaticPublishFilter, debug: () => load_import_debug().default, defaultCachePathGlob: () => load_import_default_cache_path_glob().defaultCachePathGlob, detectPackageManager: () => load_import_run_user_scripts().detectPackageManager, download: () => load_import_download().default, downloadFile: () => load_import_download().downloadFile, execCommand: () => load_import_run_user_scripts().execCommand, findMatchingFunction: () => load_import_lambda().findMatchingFunction, findPackageJson: () => load_import_find_package_json().findPackageJson, functionsSchema: () => load_import_schemas().functionsSchema, generateNodeBuilderFunctions: () => load_import_generate_node_builder_functions().generateNodeBuilderFunctions, generateProjectManifest: () => load_import_node_diagnostics().generateProjectManifest, generateRubyProjectManifest: () => load_import_ruby_diagnostics().generateRubyProjectManifest, getDaemonImageRepository: () => load_import_daemons().getDaemonImageRepository, getDaemonNames: () => load_import_daemons().getDaemonNames, getDiscontinuedNodeVersions: () => load_import_node_version().getDiscontinuedNodeVersions, getEnvForPackageManager: () => load_import_run_user_scripts().getEnvForPackageManager, getExperimentalServiceUrlEnvVars: () => load_import_get_service_url_env_vars().getExperimentalServiceUrlEnvVars, getFunctionsSchema: () => load_import_schemas().getFunctionsSchema, getIgnoreFilter: () => load_import_get_ignore_filter().default, getInstalledPackageVersion: () => load_import_get_installed_package_version().getInstalledPackageVersion, getLambdaOptionsFromFunction: () => load_import_lambda().getLambdaOptionsFromFunction, getLatestNodeVersion: () => load_import_node_version().getLatestNodeVersion, getMaxDurationLimit: () => load_import_max_duration().getMaxDurationLimit, getMaxDurationSchema: () => load_import_max_duration().getMaxDurationSchema, getNodeBinPath: () => load_import_run_user_scripts().getNodeBinPath, getNodeBinPaths: () => load_import_run_user_scripts().getNodeBinPaths, getNodeExecPath: () => load_import_get_node_exec_path().getNodeExecPath, getNodeVersion: () => load_import_run_user_scripts().getNodeVersion, getOrCreateBunBinary: () => load_import_bun_helpers().getOrCreateBunBinary, getPackageJson: () => load_import_read_config_file().getPackageJson, getPathForPackageManager: () => load_import_run_user_scripts().getPathForPackageManager, getPlatformEnv: () => load_import_get_platform_env().getPlatformEnv, getPrefixedEnvVars: () => load_import_get_prefixed_env_vars().getPrefixedEnvVars, getProvidedRuntime: () => load_import_provided_runtime().getProvidedRuntime, getRegExpFromMatchers: () => load_import_middleware_matcher().getRegExpFromMatchers, getScriptName: () => load_import_run_user_scripts().getScriptName, getServiceUrlEnvVars: () => load_import_get_service_url_env_vars().getServiceUrlEnvVars, getSpawnOptions: () => load_import_run_user_scripts().getSpawnOptions, getSupportedBunVersion: () => load_import_node_version().getSupportedBunVersion, getSupportedNodeVersion: () => load_import_node_version().getSupportedNodeVersion, getSymlinkTarget: () => load_import_download().getSymlinkTarget, getVcrImageProblem: () => load_import_daemons().getVcrImageProblem, getWriteableDirectory: () => load_import_get_writable_directory().default, glob: () => load_import_glob().default, hardLinkDir: () => load_import_hard_link_dir().hardLinkDir, installDependencies: () => load_import_run_user_scripts().installDependencies, isBackendBuilder: () => load_import_framework_helpers().isBackendBuilder, isBackendFramework: () => load_import_framework_helpers().isBackendFramework, isBunVersion: () => load_import_node_version().isBunVersion, isDirectory: () => load_import_download().isDirectory, isExperimentalBackendsEnabled: () => load_import_framework_helpers().isExperimentalBackendsEnabled, isExperimentalBackendsWithoutIntrospectionEnabled: () => load_import_framework_helpers().isExperimentalBackendsWithoutIntrospectionEnabled, isExternalSymlink: () => load_import_download().isExternalSymlink, isExternalSymlinkTarget: () => load_import_download().isExternalSymlinkTarget, isNodeBackendFramework: () => load_import_framework_helpers().isNodeBackendFramework, isNodeEntrypoint: () => load_import_node_entrypoint().isNodeEntrypoint, isPackageInstalled: () => load_import_is_package_installed().isPackageInstalled, isPythonFramework: () => load_import_framework_helpers().isPythonFramework, isSymbolicLink: () => load_import_download().isSymbolicLink, normalizePath: () => load_import_normalize_path().normalizePath, normalizeVcrImageRef: () => load_import_daemons().normalizeVcrImageRef, packageManifestSchema: () => load_import_schemas().packageManifestSchema, parseGemfileLock: () => load_import_ruby_diagnostics().parseGemfileLock, promoteStaticFiles: () => load_import_static_files().promoteStaticFiles, readConfigFile: () => load_import_read_config_file().readConfigFile, rename: () => load_import_rename().default, resetCustomInstallCommandSet: () => load_import_run_user_scripts().resetCustomInstallCommandSet, resolveBuildConcurrency: () => load_import_resolve_build_concurrency().resolveBuildConcurrency, resolveMiddlewareMatcher: () => load_import_middleware_matcher().resolveMiddlewareMatcher, runBundleInstall: () => load_import_run_user_scripts().runBundleInstall, runCustomInstallCommand: () => load_import_run_user_scripts().runCustomInstallCommand, runNpmInstall: () => load_import_run_user_scripts().runNpmInstall, runPackageJsonScript: () => load_import_run_user_scripts().runPackageJsonScript, runPipInstall: () => load_import_run_user_scripts().runPipInstall, runShellScript: () => load_import_run_user_scripts().runShellScript, sanitizeConsumerName: () => load_import_lambda().sanitizeConsumerName, scanParentDirs: () => load_import_run_user_scripts().scanParentDirs, sha256: () => load_import_stream_to_digest_async().sha256, shouldServe: () => load_import_should_serve().shouldServe, shouldUseExperimentalBackends: () => load_import_framework_helpers().shouldUseExperimentalBackends, spawnAsync: () => load_import_run_user_scripts().spawnAsync, spawnCommand: () => load_import_run_user_scripts().spawnCommand, staticBundleExclusions: () => load_import_static_files().staticBundleExclusions, staticDirectoryRedirects: () => load_import_static_files().staticDirectoryRedirects, staticFallbackRoutes: () => load_import_static_files().staticFallbackRoutes, staticShadowRoutes: () => load_import_static_files().staticShadowRoutes, streamToBuffer: () => load_import_stream_to_buffer().default, streamToBufferChunks: () => load_import_stream_to_buffer().streamToBufferChunks, streamToDigestAsync: () => load_import_stream_to_digest_async().streamToDigestAsync, traverseUpDirectories: () => load_import_find_package_json().traverseUpDirectories, validateNpmrc: () => load_import_validate_npmrc().validateNpmrc, walkParentDirs: () => load_import_find_package_json().walkParentDirs });
     module2.exports = __toCommonJS22(stdin_exports);
     var import_file_blob3;
     var load_import_file_blob = () => import_file_blob3 ??= __toESM22((init_file_blob(), __toCommonJS2(file_blob_exports)));
@@ -177787,7 +177827,6 @@ ${entrypointsForMessage}`);
     var import_node_entrypoint;
     var load_import_node_entrypoint = () => import_node_entrypoint ??= (init_node_entrypoint(), __toCommonJS2(node_entrypoint_exports));
     __reExport(stdin_exports, (init_service_path_utils(), __toCommonJS2(service_path_utils_exports)), module2.exports);
-    __reExport(stdin_exports, (init_schedule_path_utils(), __toCommonJS2(schedule_path_utils_exports)), module2.exports);
     __reExport(stdin_exports, (init_schedules(), __toCommonJS2(schedules_exports)), module2.exports);
     __reExport(stdin_exports, (init_dockerfile_entrypoint(), __toCommonJS2(dockerfile_entrypoint_exports)), module2.exports);
     var import_daemons;
@@ -186303,6 +186342,7 @@ var require_utils7 = __commonJS({
       fetchApi: () => fetchApi,
       getApiDeploymentsUrl: () => getApiDeploymentsUrl,
       getVercelIgnore: () => getVercelIgnore2,
+      isVercelStateFile: () => isVercelStateFile2,
       needsNewDpopProof: () => needsNewDpopProof,
       parseVercelConfig: () => parseVercelConfig,
       prepareFiles: () => prepareFiles,
@@ -186311,8 +186351,9 @@ var require_utils7 = __commonJS({
     });
     module2.exports = __toCommonJS2(utils_exports2);
     var import_network_error = require_network_error();
-    var import_path37 = require("path");
-    var import_stream10 = require("stream");
+    var import_path33 = require("path");
+    var import_fs31 = require("fs");
+    var import_stream9 = require("stream");
     var import_url14 = require("url");
     var import_ignore2 = __toESM2(require_ignore2());
     var import_pkg = require_pkg();
@@ -186339,6 +186380,7 @@ var require_utils7 = __commonJS({
       "notice",
       "tip",
       "canceled",
+      "blocked",
       // v1 Checks events
       "checks-registered",
       "checks-completed",
@@ -186397,6 +186439,16 @@ var require_utils7 = __commonJS({
     }
     var VCS_DEFAULTS = [".hg", ".git", ".gitmodules", ".svn", "CVS"];
     var filePathMapVcsDefaults = (0, import_ignore2.default)().add(VCS_DEFAULTS);
+    function isVercelStateFile2(posixRel) {
+      const parts = posixRel.split("/");
+      return parts.length >= 2 && parts[parts.length - 2].toLowerCase() === ".vercel";
+    }
+    function isInsideDir(dir, path17) {
+      if (!dir)
+        return false;
+      const rel = (0, import_path33.relative)(dir, path17);
+      return rel !== "" && !rel.startsWith("..") && !(0, import_path33.isAbsolute)(rel);
+    }
     var FILEPATHMAP_VERCELIGNORE_EXCEPTIONS = [
       "node_modules",
       ".next",
@@ -186449,7 +186501,98 @@ var require_utils7 = __commonJS({
         `Remove the colliding rules from \`${ignoreFileName}\`, or exclude those paths from tracing with \`outputFileTracingExcludes\`.`
       ].join("\n");
     }
-    async function buildFileTree2(path21, {
+    var SENSITIVE_DEFAULT_SEGMENT = /^(?:\.now|\.vercel|\.env\.local|\.env\.[^/]*\.local)$/i;
+    function matchesSensitiveDefault(posixRel) {
+      return posixRel.split("/").some((segment) => SENSITIVE_DEFAULT_SEGMENT.test(segment));
+    }
+    function isInDirectory(dir, absPath) {
+      if (!dir)
+        return false;
+      const rel = (0, import_path33.relative)(dir, absPath);
+      return !rel.startsWith("..") && !(0, import_path33.isAbsolute)(rel);
+    }
+    function realPathOf(absPath) {
+      try {
+        return import_fs31.realpathSync.native(absPath);
+      } catch (_err) {
+        return void 0;
+      }
+    }
+    function createPrebuiltReferencePolicy(root5, vercelOutputDir, userIg) {
+      return (absPath, kind) => {
+        const rel = (0, import_path33.relative)(root5, absPath);
+        if (rel.startsWith("..") || (0, import_path33.isAbsolute)(rel)) {
+          return "outside-root";
+        }
+        const posixRel = rel.split(import_path33.sep).join("/");
+        if (kind === "filePathMap") {
+          if (filePathMapVcsDefaults.ignores(posixRel)) {
+            return "vcs-default";
+          }
+          return userIg?.ig.ignores(posixRel) && !isFilePathMapIgnoreException(posixRel) ? "user-ignore" : void 0;
+        }
+        if (!posixRel || isInDirectory(vercelOutputDir, absPath)) {
+          return void 0;
+        }
+        if (filePathMapVcsDefaults.ignores(posixRel)) {
+          return "vcs-default";
+        }
+        if (matchesSensitiveDefault(posixRel)) {
+          return "sensitive-default";
+        }
+        return userIg?.ig.ignores(posixRel) ? "user-ignore" : void 0;
+      };
+    }
+    var EXCLUDED_REFERENCE_WARNING_LIST_LIMIT = 20;
+    function printable(text) {
+      return text.replace(
+        /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
+        "?"
+      );
+    }
+    function formatSkippedReferencesWarning(entries, total, userRuleTotal, ignoreFileName) {
+      const lines = entries.map(
+        ([path17, exclusion]) => `  ${printable(path17)} (${exclusion === "user-ignore" ? `\`${ignoreFileName}\` rule` : exclusion === "unresolved" ? "unknown on-disk path" : "default exclusion"})`
+      );
+      if (total > entries.length) {
+        lines.push(`  \u2026and ${total - entries.length} more`);
+      }
+      return [
+        total === 1 ? "A source exclusion matches 1 path that this prebuilt deployment references. The CLI skipped it." : `Source exclusions match ${total} paths that this prebuilt deployment references. The CLI skipped them.`,
+        "",
+        ...lines,
+        "",
+        userRuleTotal > 0 ? `To upload a skipped path, remove its rule from \`${ignoreFileName}\`, or move or rename the file.` : "To upload a skipped path, move or rename the file."
+      ].join("\n");
+    }
+    var EXCLUSION_ERROR_TEXT_LIMIT = 200;
+    function bulkRedirectsExcludedError(bulkRedirectsPath, exclusion, userIg, posixRels) {
+      const shown = (text) => printable(text).slice(0, EXCLUSION_ERROR_TEXT_LIMIT);
+      const ignoreFileName = userIg?.ignoreFileName || ".vercelignore";
+      let reason;
+      let fix;
+      if (exclusion === "each-file") {
+        reason = `Source exclusions match each file in the bulk redirects path "${shown(bulkRedirectsPath)}".`;
+        fix = `Remove the rules from \`${ignoreFileName}\`, or move the redirects to a different path.`;
+      } else if (exclusion === "user-ignore" && userIg) {
+        const match2 = posixRels.map((posixRel) => findMatchingIgnoreRule(userIg.ignoreFile, posixRel)).find(({ rule, line }) => rule && line);
+        reason = match2 ? `The bulk redirects path "${shown(bulkRedirectsPath)}" matches the rule \`${shown(match2.rule)}\` (\`${ignoreFileName}:${match2.line}\`).` : `The bulk redirects path "${shown(bulkRedirectsPath)}" matches a rule in \`${ignoreFileName}\`.`;
+        fix = "Remove the rule, or move the redirects to a different path.";
+      } else if (exclusion === "unresolved") {
+        return new import_build_utils.NowBuildError({
+          code: "PREBUILT_BULK_REDIRECTS_EXCLUDED",
+          message: `The CLI cannot find the on-disk path of the bulk redirects path "${shown(bulkRedirectsPath)}". The CLI does not upload a path that it cannot check against the source exclusions. Move the redirects to a different path.`
+        });
+      } else {
+        reason = `The bulk redirects path "${shown(bulkRedirectsPath)}" matches a default source exclusion.`;
+        fix = "Move the redirects to a different path.";
+      }
+      return new import_build_utils.NowBuildError({
+        code: "PREBUILT_BULK_REDIRECTS_EXCLUDED",
+        message: `${reason} The CLI does not upload a path that a source exclusion matches. ${fix}`
+      });
+    }
+    async function buildFileTree2(path17, {
       isDirectory,
       prebuilt,
       vercelOutputDir,
@@ -186460,7 +186603,8 @@ var require_utils7 = __commonJS({
       const ignoreList = [];
       let fileList;
       let warning3;
-      let { ig: ig2, ignores } = await getVercelIgnore2(path21, prebuilt, vercelOutputDir);
+      let referenceWarning;
+      let { ig: ig2, ignores } = await getVercelIgnore2(path17, prebuilt, vercelOutputDir);
       debug5(`Found ${ignores.length} rules in .vercelignore`);
       debug5("Building file tree...");
       if (isDirectory && !Array.isArray(path21)) {
@@ -186474,11 +186618,52 @@ var require_utils7 = __commonJS({
         };
         fileList = await (0, import_readdir_recursive.default)(path21, [ignores2]);
         const refs = /* @__PURE__ */ new Set();
+        const userIg = prebuilt ? await getUserIgnore(path17) : null;
+        const getReferenceExclusion = createPrebuiltReferencePolicy(
+          path17,
+          vercelOutputDir,
+          userIg
+        );
+        let realRoot = null;
+        const toRootPath = (realPath) => {
+          if (realRoot === null) {
+            realRoot = realPathOf(path17);
+          }
+          return realRoot === void 0 ? void 0 : (0, import_path33.join)(path17, (0, import_path33.relative)(realRoot, realPath));
+        };
+        const getOnDiskExclusion = (absPath, realPath, kind) => {
+          const exclusion = getReferenceExclusion(absPath, kind);
+          if (exclusion || realPath === absPath) {
+            return exclusion;
+          }
+          const rootPath = realPath === void 0 ? void 0 : toRootPath(realPath);
+          if (rootPath === void 0) {
+            return "unresolved";
+          }
+          const onDiskExclusion = getReferenceExclusion(rootPath, kind);
+          return onDiskExclusion === "outside-root" ? void 0 : onDiskExclusion;
+        };
+        const skippedReferences = /* @__PURE__ */ new Map();
+        let skippedReferenceCount = 0;
+        let skippedByUserRuleCount = 0;
+        const skipReference = (absPath, exclusion) => {
+          const posixRel = (0, import_path33.relative)(path17, absPath).split(import_path33.sep).join("/");
+          debug5(`Skipping the reference "${printable(posixRel)}": ${exclusion}`);
+          if (exclusion === "outside-root" || skippedReferences.has(posixRel)) {
+            return;
+          }
+          skippedReferenceCount++;
+          if (exclusion === "user-ignore") {
+            skippedByUserRuleCount++;
+          }
+          if (skippedReferences.size < EXCLUDED_REFERENCE_WARNING_LIST_LIMIT) {
+            skippedReferences.set(posixRel, exclusion);
+          }
+        };
         if (prebuilt) {
           const vcConfigFilePaths = fileList.filter(
             (file) => (0, import_path37.basename)(file) === ".vc-config.json"
           );
-          const userIg = await getUserIgnore(path21);
           const ignoredFilePathMap = /* @__PURE__ */ new Map();
           let ignoredFilePathMapTruncated = false;
           const vcConfigs = await Promise.all(
@@ -186491,23 +186676,28 @@ var require_utils7 = __commonJS({
             if (!config.filePathMap)
               continue;
             for (const v7 of Object.values(config.filePathMap)) {
-              const absPath = (0, import_path37.join)(path21, v7);
-              const rel = (0, import_path37.relative)(path21, absPath);
-              const posixRel = rel.split(import_path37.sep).join("/");
-              if (rel.startsWith("..") || (0, import_path37.isAbsolute)(rel)) {
+              const absPath = (0, import_path33.join)(path17, v7);
+              const rel = (0, import_path33.relative)(path17, absPath);
+              const posixRel = rel.split(import_path33.sep).join("/");
+              const exclusion = getReferenceExclusion(absPath, "filePathMap");
+              if (exclusion === "outside-root") {
                 debug5(
                   `Ignoring "filePathMap" entry "${v7}": resolves outside the deployment root`
                 );
                 continue;
               }
-              if (filePathMapVcsDefaults.ignores(posixRel)) {
+              if (exclusion === "vcs-default") {
                 throw new import_build_utils.NowBuildError({
                   code: "PREBUILT_FILEPATHMAP_VCS",
                   message: "Prebuilt functions reference version-control files that cannot be uploaded. Exclude version-control files from tracing and rebuild the prebuilt output."
                 });
               }
+              if (isVercelStateFile2(posixRel) && !isInsideDir(vercelOutputDir, absPath)) {
+                debug5('Excluding a "filePathMap" entry: Vercel CLI state file');
+                continue;
+              }
               if (userIg && userIg.ig.ignores(posixRel)) {
-                if (isFilePathMapIgnoreException(posixRel)) {
+                if (exclusion !== "user-ignore") {
                   debug5(
                     `Keeping "filePathMap" entry "${v7}": matches a default-ignored dependency/output path`
                   );
@@ -186561,7 +186751,16 @@ var require_utils7 = __commonJS({
               });
             }
             if (microfrontendConfigPath) {
-              refs.add(microfrontendConfigPath);
+              const exclusion = getOnDiskExclusion(
+                microfrontendConfigPath,
+                realPathOf(microfrontendConfigPath),
+                "microfrontends"
+              );
+              if (exclusion) {
+                skipReference(microfrontendConfigPath, exclusion);
+              } else {
+                refs.add(microfrontendConfigPath);
+              }
             }
           } catch (e6) {
             debug5(`Error detecting microfrontend config: ${e6}`);
@@ -186585,16 +186784,61 @@ var require_utils7 = __commonJS({
               rootDirectory || "",
               bulkRedirectsPath
             );
-            const relativeFromRoot = (0, import_path37.relative)(projectRoot, bulkRedirectsFullPath);
-            if (relativeFromRoot.startsWith("..")) {
+            if (getReferenceExclusion(bulkRedirectsFullPath, "bulkRedirects") === "outside-root") {
               debug5(
                 `Skipping bulk redirects path "${bulkRedirectsPath}" - path traversal detected (resolves outside project root)`
               );
             } else {
               try {
                 const stats = await (0, import_fs_extra.stat)(bulkRedirectsFullPath);
-                if (stats.isDirectory()) {
-                  const dirFiles = await (0, import_readdir_recursive.default)(bulkRedirectsFullPath, []);
+                const realBulkRedirectsPath = realPathOf(bulkRedirectsFullPath);
+                const exclusion = getOnDiskExclusion(
+                  bulkRedirectsFullPath,
+                  realBulkRedirectsPath,
+                  "bulkRedirects"
+                );
+                if (exclusion || realBulkRedirectsPath === void 0) {
+                  const rootPath = realBulkRedirectsPath && toRootPath(realBulkRedirectsPath);
+                  throw bulkRedirectsExcludedError(
+                    bulkRedirectsPath,
+                    exclusion || "unresolved",
+                    userIg,
+                    [bulkRedirectsFullPath, rootPath || bulkRedirectsFullPath].map(
+                      (file) => (0, import_path33.relative)(path17, file).split(import_path33.sep).join("/")
+                    )
+                  );
+                } else if (stats.isDirectory()) {
+                  let skipped = 0;
+                  let kept = 0;
+                  const dirFiles = await (0, import_readdir_recursive.default)(bulkRedirectsFullPath, [
+                    (file, fileStats) => {
+                      const fileExclusion = getOnDiskExclusion(
+                        file,
+                        (0, import_path33.join)(
+                          realBulkRedirectsPath,
+                          (0, import_path33.relative)(bulkRedirectsFullPath, file)
+                        ),
+                        "bulkRedirects"
+                      );
+                      if (!fileExclusion) {
+                        if (!fileStats.isDirectory()) {
+                          kept++;
+                        }
+                        return false;
+                      }
+                      skipReference(file, fileExclusion);
+                      skipped++;
+                      return true;
+                    }
+                  ]);
+                  if (kept === 0 && skipped > 0) {
+                    throw bulkRedirectsExcludedError(
+                      bulkRedirectsPath,
+                      "each-file",
+                      userIg,
+                      []
+                    );
+                  }
                   for (const file of dirFiles) {
                     refs.add(file);
                   }
@@ -186607,13 +186851,27 @@ var require_utils7 = __commonJS({
                     `Including bulk redirects file "${bulkRedirectsPath}" in deployment`
                   );
                 }
-              } catch (_e10) {
+              } catch (e6) {
+                if (e6 instanceof import_build_utils.NowBuildError) {
+                  throw e6;
+                }
                 debug5(`Bulk redirects path "${bulkRedirectsPath}" not found`);
               }
             }
           } catch (e6) {
+            if (e6 instanceof import_build_utils.NowBuildError) {
+              throw e6;
+            }
             debug5(`Error checking for bulk redirects path: ${e6}`);
           }
+        }
+        if (skippedReferenceCount > 0) {
+          referenceWarning = formatSkippedReferencesWarning(
+            [...skippedReferences.entries()].sort(([a6], [b10]) => a6.localeCompare(b10)),
+            skippedReferenceCount,
+            skippedByUserRuleCount,
+            userIg?.ignoreFileName || ".vercelignore"
+          );
         }
         if (refs.size > 0) {
           fileList = fileList.concat(Array.from(refs));
@@ -186626,7 +186884,7 @@ var require_utils7 = __commonJS({
         fileList = [path21];
         debug5(`Deploying the provided path as single file`);
       }
-      return { fileList, ignoreList, warning: warning3 };
+      return { fileList, ignoreList, warning: warning3, referenceWarning };
     }
     async function getVercelIgnore2(cwd, prebuilt, vercelOutputDir) {
       const ig2 = (0, import_ignore2.default)();
@@ -187275,6 +187533,10 @@ var require_check_deployment_status = __commonJS({
             finishedEvents.add("canceled");
             yield { type: "canceled", payload: deploymentUpdate };
           }
+          if ((0, import_ready_state.isBlocked)(deploymentUpdate)) {
+            debug5("Deployment state changed to BLOCKED");
+            return yield { type: "blocked", payload: deploymentUpdate };
+          }
           if ((0, import_ready_state.isReady)(deploymentUpdate) && !finishedEvents.has("ready")) {
             debug5("Deployment state changed to READY");
             finishedEvents.add("ready");
@@ -187343,6 +187605,105 @@ var require_check_deployment_status = __commonJS({
   }
 });
 
+// node_modules/@vercel/client/dist/utils/gzip-request-body.js
+var require_gzip_request_body = __commonJS({
+  "node_modules/@vercel/client/dist/utils/gzip-request-body.js"(exports2, module2) {
+    "use strict";
+    init_import_meta_url();
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name in all)
+        __defProp2(target, name, { get: all[name], enumerable: true });
+    };
+    var __copyProps2 = (to4, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to4, key) && key !== except)
+            __defProp2(to4, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc2(from, key)) || desc.enumerable });
+      }
+      return to4;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var gzip_request_body_exports = {};
+    __export2(gzip_request_body_exports, {
+      GzipRequestBodies: () => GzipRequestBodies,
+      MIN_GZIP_BYTES: () => MIN_GZIP_BYTES2
+    });
+    module2.exports = __toCommonJS2(gzip_request_body_exports);
+    var import_node_util4 = require("node:util");
+    var import_node_zlib3 = require("node:zlib");
+    var gzipAsync = (0, import_node_util4.promisify)(import_node_zlib3.gzip);
+    var MIN_GZIP_BYTES2 = 16 * 1024;
+    var GzipRequestBodies = class {
+      constructor() {
+        this.accepted = false;
+        this.refused = false;
+      }
+      /** `allowed: false` keeps the body of this request uncompressed. */
+      async encode(json2, allowed = true) {
+        const decodedBytes = Buffer.byteLength(json2);
+        const plain = {
+          body: json2,
+          headers: {},
+          bytes: decodedBytes,
+          decodedBytes,
+          gzip: false
+        };
+        if (!allowed || !this.accepted || this.refused || decodedBytes < MIN_GZIP_BYTES2) {
+          return plain;
+        }
+        const body = await gzipAsync(json2).catch(() => void 0);
+        if (!body || body.byteLength >= decodedBytes) {
+          return plain;
+        }
+        return {
+          body,
+          headers: {
+            "Content-Encoding": "gzip",
+            "x-vercel-decoded-length": String(decodedBytes)
+          },
+          bytes: body.byteLength,
+          decodedBytes,
+          gzip: true
+        };
+      }
+      /**
+       * Takes the response to a creation request. Returns `true` when the answer
+       * to a gzip body can come from the encoding. The API created nothing then,
+       * so the caller sends the request again, and no later request is
+       * compressed.
+       */
+      settle(sent, response, errorCode) {
+        if (sent.gzip && refusedGzip(response.status, errorCode)) {
+          this.refused = true;
+          return true;
+        }
+        this.accepted = acceptsGzip(response);
+        return false;
+      }
+    };
+    function refusedGzip(status, errorCode) {
+      if (status === 415) {
+        return true;
+      }
+      return status === 400 && (errorCode === void 0 || errorCode === "invalid_request_encoding" || errorCode === "bad_request");
+    }
+    function acceptsGzip(response) {
+      const value = response.headers.get("accept-encoding");
+      if (!value) {
+        return false;
+      }
+      return value.split(",").some((item) => {
+        const [coding, ...params] = item.split(";").map((part) => part.trim());
+        return coding.toLowerCase() === "gzip" && !params.some((param) => /^q=0(\.0*)?$/i.test(param));
+      });
+    }
+  }
+});
+
 // node_modules/@vercel/client/dist/deploy.js
 var require_deploy = __commonJS({
   "node_modules/@vercel/client/dist/deploy.js"(exports2, module2) {
@@ -187374,7 +187735,20 @@ var require_deploy = __commonJS({
     var import_ready_state = require_ready_state();
     var import_check_deployment_status = require_check_deployment_status();
     var import_utils71 = require_utils7();
-    async function* postDeployment(files, clientOptions, deploymentOptions) {
+    var import_gzip_request_body = require_gzip_request_body();
+    function quietly(callback) {
+      try {
+        return callback();
+      } catch {
+        return void 0;
+      }
+    }
+    function hasEnvValues({ env: env3, build }) {
+      return [env3, build?.env].some(
+        (values) => values && Object.keys(values).length > 0
+      );
+    }
+    async function* postDeployment(files, clientOptions, deploymentOptions, gzipRequestBodies) {
       const debug5 = (0, import_utils71.createDebug)(clientOptions.debug);
       const inlineFiles = (0, import_utils71.shouldInlineStaticFiles)(files) || clientOptions.firstDeployment === true && !clientOptions.prebuilt && !clientOptions.archive && (0, import_utils71.shouldInlineSmallProject)(files);
       const apiDeployments = (0, import_utils71.getApiDeploymentsUrl)();
@@ -187388,30 +187762,61 @@ var require_deploy = __commonJS({
         deploymentOptions.customEnvironmentSlugOrId = deploymentOptions.target;
         deploymentOptions.target = void 0;
       }
-      const sendDeployment = async (preparedFiles) => {
-        const response = await (0, import_utils71.fetchApi)(
-          `${apiDeployments}${(0, import_query_string.generateQueryString)(clientOptions)}`,
-          clientOptions.token,
-          {
-            method: "POST",
-            headers: {
-              Accept: "application/json",
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              ...deploymentOptions,
-              files: preparedFiles
-            }),
-            apiUrl: clientOptions.apiUrl,
-            userAgent: clientOptions.userAgent,
-            dispatcher: clientOptions.dispatcher,
-            getAuthHeaders: clientOptions.getAuthHeaders
-          }
+      const requestDeployment = async (json2, allowGzip) => {
+        const onDone2 = quietly(
+          () => clientOptions.onCreationRequest?.(Buffer.byteLength(json2))
         );
+        const requestBody = await gzipRequestBodies.encode(json2, allowGzip);
+        const { bytes, decodedBytes, gzip } = requestBody;
+        if (gzip) {
+          debug5(`Sending a gzip request body (${bytes} of ${decodedBytes} bytes)`);
+        }
+        let response;
+        try {
+          response = await (0, import_utils71.fetchApi)(
+            `${apiDeployments}${(0, import_query_string.generateQueryString)(clientOptions)}`,
+            clientOptions.token,
+            {
+              method: "POST",
+              headers: {
+                Accept: "application/json",
+                "Content-Type": "application/json",
+                ...requestBody.headers
+              },
+              body: requestBody.body,
+              apiUrl: clientOptions.apiUrl,
+              userAgent: clientOptions.userAgent,
+              dispatcher: clientOptions.dispatcher,
+              getAuthHeaders: clientOptions.getAuthHeaders
+            }
+          );
+        } finally {
+          const status = response?.status;
+          quietly(() => onDone2?.({ bytes, decodedBytes, gzip, status }));
+        }
         let deployment = void 0;
         try {
           deployment = await response.json();
         } catch (_error) {
+        }
+        return { requestBody, response, deployment };
+      };
+      const sendDeployment = async (preparedFiles) => {
+        const json2 = JSON.stringify({
+          ...deploymentOptions,
+          files: preparedFiles
+        });
+        let { requestBody, response, deployment } = await requestDeployment(
+          json2,
+          !hasEnvValues(deploymentOptions)
+        );
+        if (gzipRequestBodies.settle(requestBody, response, deployment?.error?.code)) {
+          debug5(
+            `The API refused the gzip request body with status ${response.status}. Sending it uncompressed`
+          );
+          ({ response, deployment } = await requestDeployment(json2, false));
+        }
+        if (deployment === void 0) {
           throw new Error("Invalid JSON response");
         }
         if (clientOptions.debug) {
@@ -187477,7 +187882,7 @@ var require_deploy = __commonJS({
         return filePath.split("/").pop() || filePath;
       }
     }
-    async function* deploy(files, clientOptions, deploymentOptions) {
+    async function* deploy(files, clientOptions, deploymentOptions, gzipRequestBodies = new import_gzip_request_body.GzipRequestBodies()) {
       const debug5 = (0, import_utils71.createDebug)(clientOptions.debug);
       if (!deploymentOptions.name && files.size > 0) {
         deploymentOptions.version = 2;
@@ -187501,7 +187906,8 @@ var require_deploy = __commonJS({
         for await (const event of postDeployment(
           files,
           clientOptions,
-          deploymentOptions
+          deploymentOptions,
+          gzipRequestBodies
         )) {
           if (event.type === "created") {
             debug5("Deployment created");
@@ -187861,6 +188267,7 @@ var require_upload = __commonJS({
     var import_errors53 = require_errors2();
     var import_network_error = require_network_error();
     var import_deploy = require_deploy();
+    var import_gzip_request_body = require_gzip_request_body();
     async function* upload2(files, clientOptions, deploymentOptions) {
       const debug5 = (0, import_utils71.createDebug)(clientOptions.debug);
       if (!files && !clientOptions.token && !clientOptions.teamId) {
@@ -187868,8 +188275,14 @@ var require_upload = __commonJS({
         return;
       }
       let shas = [];
+      const gzipRequestBodies = new import_gzip_request_body.GzipRequestBodies();
       debug5("Determining necessary files for upload...");
-      for await (const event of (0, import_deploy.deploy)(files, clientOptions, deploymentOptions)) {
+      for await (const event of (0, import_deploy.deploy)(
+        files,
+        clientOptions,
+        deploymentOptions,
+        gzipRequestBodies
+      )) {
         if (event.type === "error") {
           if (event.payload.code === "missing_files") {
             shas = event.payload.missing;
@@ -187917,7 +188330,12 @@ var require_upload = __commonJS({
       yield { type: "all-files-uploaded", payload: files };
       try {
         debug5("Starting deployment creation");
-        for await (const event of (0, import_deploy.deploy)(files, clientOptions, deploymentOptions)) {
+        for await (const event of (0, import_deploy.deploy)(
+          files,
+          clientOptions,
+          deploymentOptions,
+          gzipRequestBodies
+        )) {
           if (event.type === "alias-assigned" || event.type === "checks-v2-failed") {
             debug5("Deployment is ready");
             return yield event;
@@ -193334,6 +193752,7 @@ var require_collect_deployment_files = __commonJS({
     var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var collect_deployment_files_exports = {};
     __export2(collect_deployment_files_exports, {
+      addRootPageAlias: () => addRootPageAlias,
       assertDeploymentPath: () => assertDeploymentPath,
       collectDeploymentFiles: () => collectDeploymentFiles
     });
@@ -193382,12 +193801,8 @@ var require_collect_deployment_files = __commonJS({
       } else {
         debug5(`Provided 'path' is a single file`);
       }
-      const { fileList, ignoreList, warning: warning3 } = await (0, import_utils71.buildFileTree)(
-        path21,
-        clientOptions,
-        debug5
-      );
-      const workPath = typeof path21 === "string" ? path21 : path21[0];
+      const { fileList, ignoreList, warning: warning3, referenceWarning } = await (0, import_utils71.buildFileTree)(path17, clientOptions, debug5);
+      const workPath = typeof path17 === "string" ? path17 : path17[0];
       let filesMap;
       try {
         filesMap = clientOptions.archive === "tgz" ? await (0, import_archive.createTgzFiles)(workPath, fileList, debug5) : await (0, import_hashes.hashes)(fileList);
@@ -193402,7 +193817,40 @@ ${err.message}`;
         }
         throw err;
       }
-      return { fileList, filesMap, workPath, isDirectory, ignoreList, warning: warning3 };
+      if (clientOptions.servePageAtRoot && !clientOptions.prebuilt && clientOptions.archive !== "tgz" && typeof path17 === "string") {
+        addRootPageAlias(filesMap, isDirectory ? path17 : (0, import_path33.dirname)(path17), debug5);
+      }
+      return {
+        fileList,
+        filesMap,
+        workPath,
+        isDirectory,
+        ignoreList,
+        warning: warning3,
+        referenceWarning
+      };
+    }
+    function addRootPageAlias(filesMap, root5, debug5) {
+      let page;
+      for (const file of filesMap.values()) {
+        for (const name of file.names) {
+          const rel = (0, import_path33.relative)(root5, name).split(import_path33.sep).join("/");
+          if (rel === "package.json" || rel === "middleware.js" || rel === "middleware.ts" || rel.startsWith("api/") || rel.startsWith("public/")) {
+            return;
+          }
+          const lower = rel.toLowerCase();
+          if (!lower.endsWith(".html") && !lower.endsWith(".htm"))
+            continue;
+          if (page || rel.includes("/") || rel === "index.html" || rel === "index.htm") {
+            return;
+          }
+          page = { names: file.names, name: rel };
+        }
+      }
+      if (!page)
+        return;
+      debug5(`Also uploading "${page.name}" as "index.html" so / serves it`);
+      page.names.push((0, import_path33.join)(root5, "index.html"));
     }
   }
 });
@@ -193478,14 +193926,23 @@ var require_create_deployment = __commonJS({
         const {
           fileList,
           filesMap: files,
-          warning: warning3
-        } = await (0, import_collect_deployment_files.collectDeploymentFiles)(path21, clientOptions, debug5);
+          warning: warning3,
+          referenceWarning
+        } = await (0, import_collect_deployment_files.collectDeploymentFiles)(path17, clientOptions, debug5);
         if (warning3) {
           debug5("Yielding a prebuilt filePathMap ignore warning");
           yield {
             type: "warning",
             payload: warning3,
             code: "PREBUILT_FILEPATHMAP_IGNORED"
+          };
+        }
+        if (referenceWarning) {
+          debug5("Yielding a prebuilt skipped references warning");
+          yield {
+            type: "warning",
+            payload: referenceWarning,
+            code: "PREBUILT_REFERENCE_SKIPPED"
           };
         }
         if (fileList.length === 0) {
@@ -193576,7 +194033,7 @@ var require_continue = __commonJS({
           })
         };
       }
-      const { fileList, warning: warning3 } = await (0, import_utils71.buildFileTree)(
+      const { fileList, warning: warning3, referenceWarning } = await (0, import_utils71.buildFileTree)(
         options.path,
         { isDirectory: true, prebuilt: true, vercelOutputDir: outputDir },
         debug5
@@ -193589,7 +194046,15 @@ var require_continue = __commonJS({
           code: "PREBUILT_FILEPATHMAP_IGNORED"
         };
       }
-      const provisionJsonPath = (0, import_path37.join)(outputDir, "provision.json");
+      if (referenceWarning) {
+        debug5("Yielding a prebuilt skipped references warning");
+        yield {
+          type: "warning",
+          payload: referenceWarning,
+          code: "PREBUILT_REFERENCE_SKIPPED"
+        };
+      }
+      const provisionJsonPath = (0, import_path33.join)(outputDir, "provision.json");
       const unbundledFiles = fileList.filter((f9) => f9 === provisionJsonPath);
       let files;
       if (options.archive === "tgz") {
@@ -193808,7 +194273,14 @@ var require_inspect_deployment_files = __commonJS({
     async function inspectDeploymentFiles2(clientOptions) {
       const { path: path21 } = clientOptions;
       const debug5 = (0, import_utils71.createDebug)(clientOptions.debug);
-      const { filesMap, workPath, isDirectory, ignoreList, warning: warning3 } = await (0, import_collect_deployment_files.collectDeploymentFiles)(path21, { ...clientOptions }, debug5);
+      const {
+        filesMap,
+        workPath,
+        isDirectory,
+        ignoreList,
+        warning: warning3,
+        referenceWarning
+      } = await (0, import_collect_deployment_files.collectDeploymentFiles)(path17, { ...clientOptions }, debug5);
       const files = [];
       let totalSize = 0;
       for (const [sha, file] of filesMap) {
@@ -193836,7 +194308,8 @@ var require_inspect_deployment_files = __commonJS({
         ignoredCount: ignoreList.length,
         files,
         ignored: ignoreList.sort(),
-        warning: warning3
+        warning: warning3,
+        referenceWarning
       };
     }
   }
@@ -193911,6 +194384,7 @@ var require_dist12 = __commonJS({
     var src_exports = {};
     __export2(src_exports, {
       DPOP_CLOCK_SKEW_TOLERANCE_SECONDS: () => import_dpop.DPOP_CLOCK_SKEW_TOLERANCE_SECONDS,
+      MIN_GZIP_BYTES: () => import_gzip_request_body.MIN_GZIP_BYTES,
       buildFileTree: () => import_utils71.buildFileTree,
       checkDeploymentStatus: () => import_check_deployment_status.checkDeploymentStatus,
       continueDeployment: () => import_continue.continueDeployment,
@@ -193918,6 +194392,7 @@ var require_dist12 = __commonJS({
       getDpopServerTime: () => import_dpop.getDpopServerTime,
       getVercelIgnore: () => import_utils71.getVercelIgnore,
       inspectDeploymentFiles: () => import_inspect_deployment_files.inspectDeploymentFiles,
+      isVercelStateFile: () => import_utils71.isVercelStateFile,
       shouldResendDpopRequest: () => import_dpop.shouldResendDpopRequest
     });
     module2.exports = __toCommonJS2(src_exports);
@@ -193927,6 +194402,7 @@ var require_dist12 = __commonJS({
     var import_inspect_deployment_files = require_inspect_deployment_files();
     var import_utils71 = require_utils7();
     var import_dpop = require_dpop();
+    var import_gzip_request_body = require_gzip_request_body();
     __reExport(src_exports, require_errors2(), module2.exports);
     __reExport(src_exports, require_types(), module2.exports);
     var createDeployment2 = (0, import_create_deployment.default)();
