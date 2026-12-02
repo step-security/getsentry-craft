@@ -158510,7 +158510,6 @@ async function pushArchiveToGitRepository({
       await vo({
         file: archivePath,
         cwd: directory,
-        gzip: true,
         strip: stripComponents && stripComponents > 0 ? stripComponents : 0
       });
       logger4?.info(`Staging files...`);
