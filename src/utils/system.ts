@@ -516,17 +516,10 @@ export async function extractSourcesFromTarStream(
   stream: NodeJS.ReadableStream,
   dir: string,
 ): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    try {
-      stream
-        .pipe(tar.extract({ strip: 1, cwd: dir }))
-        .on('error', reject)
-        .on('finish', () => {
-          setTimeout(resolve, 100);
-        });
-    } catch (e) {
-      reject(e);
-    }
+  await tar.extract({
+    input: stream as AsyncIterable<Uint8Array>,
+    strip: 1,
+    cwd: dir,
   });
 }
 
