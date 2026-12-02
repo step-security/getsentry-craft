@@ -177452,7 +177452,7 @@ ${entrypointsForMessage}`);
     function getScheduleFunction(maxDuration, regions) {
       let sortedRegions = regions && [...new Set(regions)].sort(), parts = [...sortedRegions ?? [], ...maxDuration === null ? [] : [formatMaxDuration(maxDuration)]], path92 = [SCHEDULES_FUNCTION_PATH, ...parts].join("-");
       if (!(sortedRegions ?? []).every((region) => REGION_ID_RE.test(region)) || path92.length > MAX_FUNCTION_NAME_LENGTH) {
-        let hash = (0, import_crypto11.createHash)("sha256").update(JSON.stringify([maxDuration, sortedRegions])).digest("hex").slice(0, 8);
+        let hash = (0, import_crypto12.createHash)("sha256").update(JSON.stringify([maxDuration, sortedRegions])).digest("hex").slice(0, 8);
         path92 = `${SCHEDULES_FUNCTION_PATH}-${hash}`;
       }
       return { path: path92, ...maxDuration !== null && { maxDuration }, ...sortedRegions !== null && { regions: sortedRegions } };
@@ -177460,7 +177460,7 @@ ${entrypointsForMessage}`);
     function toScheduleRecord(schedules) {
       return Object.fromEntries(schedules.map(({ name, ...schedule2 }) => [name, schedule2]));
     }
-    var import_crypto11;
+    var import_crypto12;
     var SCHEDULE_NAME_RE;
     var MAX_SCHEDULE_NAME_LENGTH;
     var SCHEDULES_FUNCTION_PATH;
@@ -177468,7 +177468,7 @@ ${entrypointsForMessage}`);
     var MAX_FUNCTION_NAME_LENGTH;
     var init_schedules = __esm2({ "src/schedules.ts"() {
       "use strict";
-      import_crypto11 = require("crypto");
+      import_crypto12 = require("crypto");
       SCHEDULE_NAME_RE = /^[0-9A-Za-z][0-9A-Za-z._-]*$/, MAX_SCHEDULE_NAME_LENGTH = 256;
       SCHEDULES_FUNCTION_PATH = "schedules", REGION_ID_RE = /^[a-z]{3}[0-9]$/, MAX_FUNCTION_NAME_LENGTH = 64;
     } });
@@ -186351,9 +186351,9 @@ var require_utils7 = __commonJS({
     });
     module2.exports = __toCommonJS2(utils_exports2);
     var import_network_error = require_network_error();
-    var import_path33 = require("path");
-    var import_fs31 = require("fs");
-    var import_stream9 = require("stream");
+    var import_path37 = require("path");
+    var import_fs35 = require("fs");
+    var import_stream10 = require("stream");
     var import_url14 = require("url");
     var import_ignore2 = __toESM2(require_ignore2());
     var import_pkg = require_pkg();
@@ -186443,11 +186443,11 @@ var require_utils7 = __commonJS({
       const parts = posixRel.split("/");
       return parts.length >= 2 && parts[parts.length - 2].toLowerCase() === ".vercel";
     }
-    function isInsideDir(dir, path17) {
+    function isInsideDir(dir, path21) {
       if (!dir)
         return false;
-      const rel = (0, import_path33.relative)(dir, path17);
-      return rel !== "" && !rel.startsWith("..") && !(0, import_path33.isAbsolute)(rel);
+      const rel = (0, import_path37.relative)(dir, path21);
+      return rel !== "" && !rel.startsWith("..") && !(0, import_path37.isAbsolute)(rel);
     }
     var FILEPATHMAP_VERCELIGNORE_EXCEPTIONS = [
       "node_modules",
@@ -186508,23 +186508,23 @@ var require_utils7 = __commonJS({
     function isInDirectory(dir, absPath) {
       if (!dir)
         return false;
-      const rel = (0, import_path33.relative)(dir, absPath);
-      return !rel.startsWith("..") && !(0, import_path33.isAbsolute)(rel);
+      const rel = (0, import_path37.relative)(dir, absPath);
+      return !rel.startsWith("..") && !(0, import_path37.isAbsolute)(rel);
     }
     function realPathOf(absPath) {
       try {
-        return import_fs31.realpathSync.native(absPath);
+        return import_fs35.realpathSync.native(absPath);
       } catch (_err) {
         return void 0;
       }
     }
     function createPrebuiltReferencePolicy(root5, vercelOutputDir, userIg) {
       return (absPath, kind) => {
-        const rel = (0, import_path33.relative)(root5, absPath);
-        if (rel.startsWith("..") || (0, import_path33.isAbsolute)(rel)) {
+        const rel = (0, import_path37.relative)(root5, absPath);
+        if (rel.startsWith("..") || (0, import_path37.isAbsolute)(rel)) {
           return "outside-root";
         }
-        const posixRel = rel.split(import_path33.sep).join("/");
+        const posixRel = rel.split(import_path37.sep).join("/");
         if (kind === "filePathMap") {
           if (filePathMapVcsDefaults.ignores(posixRel)) {
             return "vcs-default";
@@ -186552,7 +186552,7 @@ var require_utils7 = __commonJS({
     }
     function formatSkippedReferencesWarning(entries, total, userRuleTotal, ignoreFileName) {
       const lines = entries.map(
-        ([path17, exclusion]) => `  ${printable(path17)} (${exclusion === "user-ignore" ? `\`${ignoreFileName}\` rule` : exclusion === "unresolved" ? "unknown on-disk path" : "default exclusion"})`
+        ([path21, exclusion]) => `  ${printable(path21)} (${exclusion === "user-ignore" ? `\`${ignoreFileName}\` rule` : exclusion === "unresolved" ? "unknown on-disk path" : "default exclusion"})`
       );
       if (total > entries.length) {
         lines.push(`  \u2026and ${total - entries.length} more`);
@@ -186592,7 +186592,7 @@ var require_utils7 = __commonJS({
         message: `${reason} The CLI does not upload a path that a source exclusion matches. ${fix}`
       });
     }
-    async function buildFileTree2(path17, {
+    async function buildFileTree2(path21, {
       isDirectory,
       prebuilt,
       vercelOutputDir,
@@ -186604,7 +186604,7 @@ var require_utils7 = __commonJS({
       let fileList;
       let warning3;
       let referenceWarning;
-      let { ig: ig2, ignores } = await getVercelIgnore2(path17, prebuilt, vercelOutputDir);
+      let { ig: ig2, ignores } = await getVercelIgnore2(path21, prebuilt, vercelOutputDir);
       debug5(`Found ${ignores.length} rules in .vercelignore`);
       debug5("Building file tree...");
       if (isDirectory && !Array.isArray(path21)) {
@@ -186618,18 +186618,18 @@ var require_utils7 = __commonJS({
         };
         fileList = await (0, import_readdir_recursive.default)(path21, [ignores2]);
         const refs = /* @__PURE__ */ new Set();
-        const userIg = prebuilt ? await getUserIgnore(path17) : null;
+        const userIg = prebuilt ? await getUserIgnore(path21) : null;
         const getReferenceExclusion = createPrebuiltReferencePolicy(
-          path17,
+          path21,
           vercelOutputDir,
           userIg
         );
         let realRoot = null;
         const toRootPath = (realPath) => {
           if (realRoot === null) {
-            realRoot = realPathOf(path17);
+            realRoot = realPathOf(path21);
           }
-          return realRoot === void 0 ? void 0 : (0, import_path33.join)(path17, (0, import_path33.relative)(realRoot, realPath));
+          return realRoot === void 0 ? void 0 : (0, import_path37.join)(path21, (0, import_path37.relative)(realRoot, realPath));
         };
         const getOnDiskExclusion = (absPath, realPath, kind) => {
           const exclusion = getReferenceExclusion(absPath, kind);
@@ -186647,7 +186647,7 @@ var require_utils7 = __commonJS({
         let skippedReferenceCount = 0;
         let skippedByUserRuleCount = 0;
         const skipReference = (absPath, exclusion) => {
-          const posixRel = (0, import_path33.relative)(path17, absPath).split(import_path33.sep).join("/");
+          const posixRel = (0, import_path37.relative)(path21, absPath).split(import_path37.sep).join("/");
           debug5(`Skipping the reference "${printable(posixRel)}": ${exclusion}`);
           if (exclusion === "outside-root" || skippedReferences.has(posixRel)) {
             return;
@@ -186676,9 +186676,9 @@ var require_utils7 = __commonJS({
             if (!config.filePathMap)
               continue;
             for (const v7 of Object.values(config.filePathMap)) {
-              const absPath = (0, import_path33.join)(path17, v7);
-              const rel = (0, import_path33.relative)(path17, absPath);
-              const posixRel = rel.split(import_path33.sep).join("/");
+              const absPath = (0, import_path37.join)(path21, v7);
+              const rel = (0, import_path37.relative)(path21, absPath);
+              const posixRel = rel.split(import_path37.sep).join("/");
               const exclusion = getReferenceExclusion(absPath, "filePathMap");
               if (exclusion === "outside-root") {
                 debug5(
@@ -186804,7 +186804,7 @@ var require_utils7 = __commonJS({
                     exclusion || "unresolved",
                     userIg,
                     [bulkRedirectsFullPath, rootPath || bulkRedirectsFullPath].map(
-                      (file) => (0, import_path33.relative)(path17, file).split(import_path33.sep).join("/")
+                      (file) => (0, import_path37.relative)(path21, file).split(import_path37.sep).join("/")
                     )
                   );
                 } else if (stats.isDirectory()) {
@@ -186814,9 +186814,9 @@ var require_utils7 = __commonJS({
                     (file, fileStats) => {
                       const fileExclusion = getOnDiskExclusion(
                         file,
-                        (0, import_path33.join)(
+                        (0, import_path37.join)(
                           realBulkRedirectsPath,
-                          (0, import_path33.relative)(bulkRedirectsFullPath, file)
+                          (0, import_path37.relative)(bulkRedirectsFullPath, file)
                         ),
                         "bulkRedirects"
                       );
@@ -193801,8 +193801,8 @@ var require_collect_deployment_files = __commonJS({
       } else {
         debug5(`Provided 'path' is a single file`);
       }
-      const { fileList, ignoreList, warning: warning3, referenceWarning } = await (0, import_utils71.buildFileTree)(path17, clientOptions, debug5);
-      const workPath = typeof path17 === "string" ? path17 : path17[0];
+      const { fileList, ignoreList, warning: warning3, referenceWarning } = await (0, import_utils71.buildFileTree)(path21, clientOptions, debug5);
+      const workPath = typeof path21 === "string" ? path21 : path21[0];
       let filesMap;
       try {
         filesMap = clientOptions.archive === "tgz" ? await (0, import_archive.createTgzFiles)(workPath, fileList, debug5) : await (0, import_hashes.hashes)(fileList);
@@ -193817,8 +193817,8 @@ ${err.message}`;
         }
         throw err;
       }
-      if (clientOptions.servePageAtRoot && !clientOptions.prebuilt && clientOptions.archive !== "tgz" && typeof path17 === "string") {
-        addRootPageAlias(filesMap, isDirectory ? path17 : (0, import_path33.dirname)(path17), debug5);
+      if (clientOptions.servePageAtRoot && !clientOptions.prebuilt && clientOptions.archive !== "tgz" && typeof path21 === "string") {
+        addRootPageAlias(filesMap, isDirectory ? path21 : (0, import_path37.dirname)(path21), debug5);
       }
       return {
         fileList,
@@ -193834,7 +193834,7 @@ ${err.message}`;
       let page;
       for (const file of filesMap.values()) {
         for (const name of file.names) {
-          const rel = (0, import_path33.relative)(root5, name).split(import_path33.sep).join("/");
+          const rel = (0, import_path37.relative)(root5, name).split(import_path37.sep).join("/");
           if (rel === "package.json" || rel === "middleware.js" || rel === "middleware.ts" || rel.startsWith("api/") || rel.startsWith("public/")) {
             return;
           }
@@ -193850,7 +193850,7 @@ ${err.message}`;
       if (!page)
         return;
       debug5(`Also uploading "${page.name}" as "index.html" so / serves it`);
-      page.names.push((0, import_path33.join)(root5, "index.html"));
+      page.names.push((0, import_path37.join)(root5, "index.html"));
     }
   }
 });
@@ -193928,7 +193928,7 @@ var require_create_deployment = __commonJS({
           filesMap: files,
           warning: warning3,
           referenceWarning
-        } = await (0, import_collect_deployment_files.collectDeploymentFiles)(path17, clientOptions, debug5);
+        } = await (0, import_collect_deployment_files.collectDeploymentFiles)(path21, clientOptions, debug5);
         if (warning3) {
           debug5("Yielding a prebuilt filePathMap ignore warning");
           yield {
@@ -194054,7 +194054,7 @@ var require_continue = __commonJS({
           code: "PREBUILT_REFERENCE_SKIPPED"
         };
       }
-      const provisionJsonPath = (0, import_path33.join)(outputDir, "provision.json");
+      const provisionJsonPath = (0, import_path37.join)(outputDir, "provision.json");
       const unbundledFiles = fileList.filter((f9) => f9 === provisionJsonPath);
       let files;
       if (options.archive === "tgz") {
@@ -194280,7 +194280,7 @@ var require_inspect_deployment_files = __commonJS({
         ignoreList,
         warning: warning3,
         referenceWarning
-      } = await (0, import_collect_deployment_files.collectDeploymentFiles)(path17, { ...clientOptions }, debug5);
+      } = await (0, import_collect_deployment_files.collectDeploymentFiles)(path21, { ...clientOptions }, debug5);
       const files = [];
       let totalSize = 0;
       for (const [sha, file] of filesMap) {
