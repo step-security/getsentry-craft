@@ -46,6 +46,7 @@ import {
   clearReleaseConfigCache,
 } from '../changelog';
 import { type TestCommit } from './fixtures/changelog';
+import { ConfigurationError } from '../errors';
 
 /** Mocks `Commit.authors`: the git author first, then `Co-authored-by` logins. */
 function commitAuthors(coAuthors: string[] = []) {
@@ -99,6 +100,7 @@ describe('generateChangesetFromGit', () => {
         title: commit.title,
         body: commit.body,
         pr: commit.pr?.local || null,
+        outsideWorkspace: commit.outsideWorkspace,
       })),
     );
 
@@ -174,6 +176,28 @@ describe('generateChangesetFromGit', () => {
     }
   });
 
+  it('generates a changelog up to an end revision', async () => {
+    setup([{ hash: 'abcdef1234567890', title: 'fix: Old', body: '' }], null);
+    const old = await generateChangesetFromGit(
+      dummyGit,
+      '1.0.0',
+      undefined,
+      undefined,
+      '1.1.0',
+    );
+    setup([{ hash: 'bcdef1234567890a', title: 'fix: New', body: '' }], null);
+    const latest = await generateChangesetFromGit(dummyGit, '1.0.0');
+
+    expect(mockGetChangesSince).toHaveBeenNthCalledWith(
+      1,
+      dummyGit,
+      '1.0.0',
+      '1.1.0',
+    );
+    expect(old.changelog).toContain('Old');
+    expect(latest.changelog).toContain('New');
+  });
+
   it('counts a commit that only quotes the skip magic word in code', async () => {
     // Squash-merged feature commit that documents the magic word, wrapped
     // across lines as git does, next to a real skipped bump commit.
@@ -218,6 +242,7 @@ describe('generateChangesetFromGit', () => {
       policy: ChangelogPolicy.Auto,
       scopeGrouping: true,
       includePaths: [],
+      includeLabels: [],
       unownedPaths: 'include' as const,
       aiSummary: {
         llm: {
@@ -449,10 +474,10 @@ describe('generateChangesetFromGit', () => {
         'One concise overview of release capabilities.',
       );
       expect(result.changelog).toContain(
-        '### New Features ✨\n\ncategory summary for New Features ✨ changes.\n\n#### Cli',
+        '### New Features ✨\n\ncategory summary for New Features ✨ changes.\n\n#### CLI',
       );
       expect(result.changelog).toContain(
-        '#### Cli\n\nscope summary for New Features ✨ / Cli changes.\n\n- Add command 1',
+        '#### CLI\n\nscope summary for New Features ✨ / CLI changes.\n\n- Add command 1',
       );
       expect(result.changelog).not.toContain('<details>');
       expect(result.changelog).not.toContain('<summary>Show');
@@ -495,7 +520,7 @@ describe('generateChangesetFromGit', () => {
       expect(result.changelog.includes('scope summary')).toBe(
         levels.includes('scope'),
       );
-      expect(result.changelog).toContain('#### Cli');
+      expect(result.changelog).toContain('#### CLI');
       expect(result.changelog).not.toContain('<details>');
       for (let i = 1; i <= 6; i++)
         expect(result.changelog).toContain(`- Add command ${i}`);
@@ -551,13 +576,13 @@ describe('generateChangesetFromGit', () => {
       );
       const result = await generateChangesetFromGit(dummyGit, '1.0.0');
       expect(result.changelog).toContain(
-        'category summary for New Features ✨ changes.\n\n#### Api\n\n- Add endpoint 1',
+        'category summary for New Features ✨ changes.\n\n#### API\n\n- Add endpoint 1',
       );
       expect(result.changelog).toContain(
-        '#### Cli\n\nscope summary for New Features ✨ / Cli changes.\n\n- Add command 1',
+        '#### CLI\n\nscope summary for New Features ✨ / CLI changes.\n\n- Add command 1',
       );
       expect(result.changelog).not.toContain(
-        'scope summary for New Features ✨ / Api',
+        'scope summary for New Features ✨ / API',
       );
       expect(result.changelog).not.toContain('<details>');
       for (const title of [
@@ -675,7 +700,7 @@ describe('generateChangesetFromGit', () => {
       setup(commits, null);
       const result = await generateChangesetFromGit(dummyGit, '1.0.0');
       expect(result.changelog).toContain('category summary');
-      expect(result.changelog).not.toContain('#### Cli');
+      expect(result.changelog).not.toContain('#### CLI');
       expect(result.changelog).not.toContain('scope summary');
       expect(result.changelog).not.toContain('<details>');
     });
@@ -934,6 +959,83 @@ describe('generateChangesetFromGit', () => {
       const result = await generateChangesetFromGit(dummyGit, '1.0.0', 3);
       expect(result.changelog).toContain(
         'Upgraded the kernel by @BYK and @thomasjiangcy with @sentry-junior in [#123]',
+      );
+    });
+
+    it('credits AI agents as bots by their commit email', async () => {
+      setup(
+        [
+          {
+            hash: 'abcdef1234567890',
+            title: 'Allowed sentry-sdk 3.x',
+            body: '',
+            pr: { remote: { number: '123', author: { login: 'alice' } } },
+          },
+        ],
+        null,
+      );
+      mockClient.mockResolvedValueOnce({
+        repository: {
+          P123: {
+            commits: {
+              nodes: [
+                {
+                  commit: {
+                    authors: {
+                      nodes: [
+                        {
+                          email: 'alice@example.com',
+                          user: { login: 'alice' },
+                        },
+                        // Resolves to a regular GitHub user, not a bot account
+                        {
+                          email: 'noreply@anthropic.com',
+                          user: { login: 'claude' },
+                        },
+                      ],
+                    },
+                  },
+                },
+                {
+                  commit: {
+                    authors: commitAuthors(['sentry-junior[bot]', 'bob']),
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+      const result = await generateChangesetFromGit(dummyGit, '1.0.0', 3);
+      expect(result.changelog).toContain(
+        'Allowed sentry-sdk 3.x by @alice and @bob with @claude and @sentry-junior in [#123]',
+      );
+    });
+
+    it('credits an AI agent that authored a commit without a PR as a bot', async () => {
+      mockGetChangesSince.mockResolvedValueOnce([
+        {
+          hash: 'abcdef1234567890',
+          title: 'Fixed the kernel',
+          body: '',
+          pr: null,
+        },
+      ]);
+      mockClient.mockResolvedValueOnce({
+        repository: {
+          Cabcdef1234567890: {
+            author: {
+              email: 'noreply@anthropic.com',
+              user: { login: 'claude' },
+            },
+            authors: commitAuthors(['bob']),
+            associatedPullRequests: { nodes: [] },
+          },
+        },
+      });
+      const result = await generateChangesetFromGit(dummyGit, '1.0.0', 3);
+      expect(result.changelog).toContain(
+        'Fixed the kernel by @bob with @claude in',
       );
     });
 
@@ -1662,7 +1764,7 @@ changelog:
       );
       const result = await generateChangesetFromGit(dummyGit, '1.0.0', 10);
       // Single-scope entry should be under "Other" header
-      expect(result.changelog).toContain('#### Api');
+      expect(result.changelog).toContain('#### API');
       expect(result.changelog).toContain('#### Other');
       expect(result.changelog).toContain('feat(ui): single ui feature');
     });
@@ -1673,6 +1775,7 @@ changelog:
         policy: ChangelogPolicy.Auto,
         scopeGrouping: false,
         includePaths: [],
+        includeLabels: [],
         unownedPaths: 'include',
         aiSummary: false,
       });
@@ -1700,7 +1803,7 @@ changelog:
         SCOPE_CONFIG,
       );
       const result = await generateChangesetFromGit(dummyGit, '1.0.0', 10);
-      expect(result.changelog).not.toContain('#### Api');
+      expect(result.changelog).not.toContain('#### API');
       expect(result.changelog).not.toContain('#### Other');
       expect(result.changelog).toContain('feat(api): api feature 1');
       expect(result.changelog).toContain('feat(api): api feature 2');
@@ -1732,7 +1835,7 @@ changelog:
       );
       const result = await generateChangesetFromGit(dummyGit, '1.0.0', 10);
       // No scope headers, so no "Other" header needed
-      expect(result.changelog).not.toContain('#### Api');
+      expect(result.changelog).not.toContain('#### API');
       expect(result.changelog).not.toContain('#### Other');
       expect(result.changelog).toContain('feat: feature 1');
       expect(result.changelog).toContain('feat: feature 2');
@@ -1764,8 +1867,8 @@ changelog:
       );
       const result = await generateChangesetFromGit(dummyGit, '1.0.0', 10);
       // No scope gets 2+ entries, so no headers at all
-      expect(result.changelog).not.toContain('#### Api');
-      expect(result.changelog).not.toContain('#### Ui');
+      expect(result.changelog).not.toContain('#### API');
+      expect(result.changelog).not.toContain('#### UI');
       expect(result.changelog).not.toContain('#### Other');
       expect(result.changelog).toContain('feat(api): single api feature');
       expect(result.changelog).toContain('feat(ui): single ui feature');
@@ -1844,6 +1947,67 @@ changelog:
       );
       const result = await generateChangesetFromGit(dummyGit, '1.0.0', 10);
       expect(result.changelog).toMatchSnapshot();
+    });
+  });
+
+  describe('release notes', () => {
+    it('places GitHub alerts above the categories', async () => {
+      setup(
+        [
+          {
+            hash: 'abc123',
+            title: 'feat: Bump Sentry CLI to v3',
+            body: '',
+            pr: {
+              local: '1',
+              remote: {
+                number: '1',
+                author: { login: 'alice' },
+                body: '## Changelog Entry\n\n> [!IMPORTANT]\n> Self-hosted users need Sentry 24.11.1 or newer.\n\n- Bump Sentry CLI to v3',
+              },
+            },
+          },
+          {
+            hash: 'def456',
+            title: 'fix: Handle empty config',
+            body: '',
+            pr: {
+              local: '2',
+              remote: {
+                number: '2',
+                author: { login: 'bob' },
+                body: '## Changelog Entry\n\n> [!NOTE]\n> Configs are validated now.',
+              },
+            },
+          },
+          {
+            hash: 'ghi789',
+            title: 'chore: Internal cleanup',
+            body: '',
+            pr: {
+              local: '3',
+              remote: {
+                number: '3',
+                author: { login: 'carol' },
+                body: '## Changelog Entry\n\n> [!WARNING]\n> Skipped PRs add no notes.',
+                labels: ['skip-changelog'],
+              },
+            },
+          },
+        ],
+        null,
+      );
+      const result = await generateChangesetFromGit(dummyGit, '1.0.0', 10);
+      expect(result.changelog).toBe(
+        [
+          '> [!IMPORTANT]\n> Self-hosted users need Sentry 24.11.1 or newer.',
+          '> [!NOTE]\n> Configs are validated now.',
+          '### New Features ✨',
+          '- Bump Sentry CLI to v3 by @alice in [#1](https://github.com/test-owner/test-repo/pull/1)',
+          '### Bug Fixes 🐛',
+          '- Handle empty config by @bob in [#2](https://github.com/test-owner/test-repo/pull/2)',
+        ].join('\n\n'),
+      );
     });
   });
 
@@ -2366,6 +2530,151 @@ See incident report: https://example.com/incident/123`,
       expect(result.changelog).toContain('Fix typo');
     });
   });
+
+  describe('included labels', () => {
+    it('keeps commits outside the workspace only when their PR has an included label', async () => {
+      vi.mocked(config.getChangelogConfig).mockReturnValue({
+        filePath: 'CHANGELOG.md',
+        policy: ChangelogPolicy.Auto,
+        scopeGrouping: true,
+        includePaths: [],
+        includeLabels: ['changelog: @sentry/api'],
+        unownedPaths: 'include',
+      });
+      const pr = (number: string, labels: string[] = []) => ({
+        local: number,
+        remote: { number, author: { login: 'alice' }, labels },
+      });
+      setup(
+        [
+          {
+            hash: 'abc123',
+            title: 'feat(api): Add a client option (#1)',
+            body: '',
+            pr: pr('1'),
+          },
+          {
+            hash: 'def456',
+            title: 'feat(issues): Add an endpoint field (#2)',
+            body: '',
+            outsideWorkspace: true,
+            pr: pr('2', ['changelog: @sentry/api']),
+          },
+          {
+            hash: 'ghi789',
+            title: 'fix(ui): Fix a button (#3)',
+            body: '',
+            outsideWorkspace: true,
+            pr: pr('3', ['changelog: @sentry/other']),
+          },
+        ],
+        null,
+      );
+
+      const { changelog } = await generateChangesetFromGit(
+        dummyGit,
+        '1.0.0',
+        10,
+      );
+
+      expect(changelog).toContain('Add a client option');
+      expect(changelog).toContain('Add an endpoint field');
+      expect(changelog).not.toContain('Fix a button');
+    });
+  });
+
+  describe('GitHub lookup failures', () => {
+    const commits: TestCommit[] = [
+      {
+        hash: 'abcdef1234567890',
+        title: 'feat: Add the button',
+        body: '',
+        coAuthors: ['bob'],
+        pr: { remote: { number: '1', author: { login: 'alice' } } },
+      },
+      {
+        hash: 'bcdef1234567890a',
+        title: 'fix: Fix the button',
+        body: '',
+        coAuthors: ['bob'],
+        pr: { remote: { number: '2', author: { login: 'carol' } } },
+      },
+    ];
+
+    /** Answers a commit lookup for the commits it names, or fails it. */
+    function lookup(fails: (hashes: string[]) => boolean) {
+      setup(commits, null);
+      mockClient.mockReset();
+      mockClient.mockImplementation(async (query: string) => {
+        const requested = commits.filter(({ hash }) =>
+          query.includes(`C${hash}:`),
+        );
+        if (fails(requested.map(({ hash }) => hash))) {
+          throw Object.assign(new Error('Bad Gateway'), { status: 502 });
+        }
+        return {
+          repository: Object.fromEntries(
+            requested.map(({ hash, coAuthors, title, pr }) => [
+              `C${hash}`,
+              {
+                author: { user: null },
+                authors: commitAuthors(coAuthors),
+                associatedPullRequests: {
+                  nodes: [
+                    {
+                      author: pr!.remote!.author,
+                      number: pr!.remote!.number,
+                      title,
+                      body: '',
+                      labels: { nodes: [] },
+                    },
+                  ],
+                },
+              },
+            ]),
+          ),
+        };
+      });
+    }
+
+    it('retries a failed chunk in smaller chunks', async () => {
+      lookup(hashes => hashes.length > 1);
+      const result = await generateChangesetFromGit(dummyGit, '1.0.0', 10);
+      expect(result.changelog).toContain('Add the button by @alice and @bob');
+      expect(result.changelog).toContain('Fix the button by @carol and @bob');
+      expect(mockClient).toHaveBeenCalledTimes(3);
+    });
+
+    it('times out chunk lookups and leaves single commits to the client', async () => {
+      lookup(hashes => hashes.length > 1);
+      await generateChangesetFromGit(dummyGit, '1.0.0', 10);
+      const [chunkOptions, ...commitOptions] = mockClient.mock.calls.map(
+        ([, options]) => options,
+      );
+      expect(chunkOptions.request.retries).toBe(0);
+      expect(chunkOptions.request.signal).toBeInstanceOf(AbortSignal);
+      expect(commitOptions).toEqual([{}, {}]);
+    });
+
+    it('skips only the commit whose lookup keeps failing', async () => {
+      lookup(hashes => hashes.includes('abcdef1234567890'));
+      const result = await generateChangesetFromGit(dummyGit, '1.0.0', 10);
+      expect(result.changelog).not.toContain('by @alice');
+      expect(result.changelog).toContain('Fix the button by @carol and @bob');
+    });
+
+    it('stops looking up commits when the GitHub token is missing', async () => {
+      lookup(() => false);
+      mockClient.mockRejectedValue(
+        new ConfigurationError('GITHUB_TOKEN not found.'),
+      );
+      const result = await generateChangesetFromGit(dummyGit, '1.0.0', 10);
+      expect(result.changelog).toContain('Add the button');
+      expect(result.changelog).toContain('Fix the button');
+      expect(result.changelog).not.toContain('by @');
+      expect(mockClient).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('generateChangelogWithHighlight', () => {
@@ -2523,6 +2832,69 @@ describe('generateChangelogWithHighlight', () => {
 
     expect(result.changelog).toContain(
       'Add thing by **alice**, **bob** and **carol** in',
+    );
+  });
+
+  it('uses the local base branch when it cannot fetch it', async () => {
+    setup({
+      currentPR: { number: 7, title: 'feat: Add thing', author: 'alice' },
+      existingCommits: [{ hash: 'abc123', title: 'fix: Older fix', body: '' }],
+    });
+    const git = {
+      fetch: vi
+        .fn()
+        .mockRejectedValue(new Error('fatal: could not read Username')),
+      revparse: vi.fn().mockResolvedValue('abc123'),
+    } as unknown as SimpleGit;
+
+    const result = await generateChangelogWithHighlight(git, '1.0.0', 7);
+
+    expect(git.revparse).toHaveBeenCalledWith([
+      '--verify',
+      '--quiet',
+      'refs/remotes/origin/main',
+    ]);
+    expect(result.changelog).toContain('Add thing by **alice** in');
+  });
+
+  it('fails when it can neither fetch nor find the base branch', async () => {
+    setup({
+      currentPR: { number: 7, title: 'feat: Add thing', author: 'alice' },
+      existingCommits: [],
+    });
+    const git = {
+      fetch: vi
+        .fn()
+        .mockRejectedValue(new Error('fatal: could not read Username')),
+      revparse: vi.fn().mockRejectedValue(new Error('exit code 1')),
+    } as unknown as SimpleGit;
+
+    await expect(
+      generateChangelogWithHighlight(git, '1.0.0', 7),
+    ).rejects.toThrow('could not read Username');
+  });
+
+  it('shows release notes of the current PR without highlighting them', async () => {
+    setup({
+      currentPR: {
+        number: 7,
+        title: 'feat: Bump Sentry CLI to v3',
+        body: '## Changelog Entry\n\n> [!IMPORTANT]\n> Self-hosted users need Sentry 24.11.1 or newer.',
+        author: 'alice',
+      },
+      existingCommits: [{ hash: 'abc123', title: 'fix: Older fix', body: '' }],
+    });
+
+    const result = await generateChangelogWithHighlight(dummyGit, '1.0.0', 7);
+
+    const note =
+      '> [!IMPORTANT]\n> Self-hosted users need Sentry 24.11.1 or newer.';
+    expect(result.changelog.startsWith(`${note}\n\n`)).toBe(true);
+    expect(result.changelog).toContain(
+      '> - Bump Sentry CLI to v3 by **alice**',
+    );
+    expect(result.prEntry).toBe(
+      `${note}\n\n### New Features ✨\n\n> - Bump Sentry CLI to v3 by **alice** in \`#7\``,
     );
   });
 
@@ -2902,9 +3274,24 @@ describe('generateChangelogWithHighlight', () => {
       typeof getWorkspaceChangeFilter
     >;
 
+    const labelConfig = (includeLabels: string[]) =>
+      vi.mocked(config.getChangelogConfig).mockReturnValue({
+        filePath: 'CHANGELOG.md',
+        policy: ChangelogPolicy.Auto,
+        scopeGrouping: true,
+        includePaths: [],
+        includeLabels,
+        unownedPaths: 'include',
+      });
+
     it('leaves out a PR that changes no workspace files', async () => {
+      labelConfig(['changelog: @sentry/api']);
       setup({
-        currentPR: { number: 5, title: 'feat(server): Add endpoint' },
+        currentPR: {
+          number: 5,
+          title: 'feat(server): Add endpoint',
+          labels: ['changelog: @sentry/other'],
+        },
         existingCommits: [],
       });
       const belongsToWorkspace = vi.fn(() => false);
@@ -2922,6 +3309,27 @@ describe('generateChangelogWithHighlight', () => {
       });
       expect(belongsToWorkspace).toHaveBeenCalledWith(['server/src/main.rs']);
       expect(dummyGit.fetch).not.toHaveBeenCalled();
+    });
+
+    it('keeps a PR outside the workspace that has an included label', async () => {
+      labelConfig(['changelog: @sentry/api']);
+      setup({
+        currentPR: {
+          number: 5,
+          title: 'feat(server): Add endpoint',
+          labels: ['changelog: @sentry/api'],
+        },
+        existingCommits: [],
+      });
+      mockFilter.mockResolvedValue(vi.fn(() => false));
+      mockRestClient.pulls.listFiles.mockResolvedValueOnce({
+        data: [{ filename: 'server/src/main.rs' }],
+      });
+
+      const result = await generateChangelogWithHighlight(dummyGit, '1.0.0', 5);
+
+      expect(result.prOutsideWorkspace).toBeUndefined();
+      expect(result.changelog).toContain('Add endpoint');
     });
 
     it('checks every page of changed files, including renamed paths', async () => {

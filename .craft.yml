@@ -15,6 +15,7 @@ artifactProvider:
         - craft-binary
         - craft-docs
         - craft-native
+        - craft-provenance
 preReleaseCommand: >-
   node -p "
     const {execSync} = require('child_process');
@@ -26,12 +27,10 @@ requireNames:
   - /^craft$/
   - /^craft-install$/
   - /^craft-darwin-arm64\.gz$/
-  - /^craft-darwin-x64\.gz$/
   - /^craft-linux-arm64\.gz$/
   - /^craft-linux-x64\.gz$/
   - /^craft-win-x64\.exe$/
   - /^craft-darwin-arm64$/
-  - /^craft-darwin-x64$/
   - /^craft-linux-arm64$/
   - /^craft-linux-x64$/
   - /^craft-win-x64\.exe\.gz$/
@@ -55,6 +54,71 @@ targets:
         checksums:
           - algorithm: sha256
             format: hex
+<<<<<<< b3db682710ee24f109b1b43da20243e930277165
   - name: github
     floatingTags:
       - 'v{major}'
+=======
+  - id: release
+    name: docker
+    source: ghcr.io/getsentry/craft
+    target: getsentry/craft
+    floatingTags:
+      - latest
+      - 'v{major}'
+  # ghcr.io/getsentry/craft:latest follows master, so releases float :stable
+  # there instead. getsentry/publish runs it.
+  - id: ghcr-release
+    name: docker
+    source: ghcr.io/getsentry/craft
+    target: ghcr.io/getsentry/craft
+    floatingTags:
+      - stable
+      - 'v{major}'
+  - name: github
+    floatingTags:
+      - 'v{major}'
+  - name: brew
+    tap: getsentry/tools
+    formula: craft
+    path: Formula
+    includeNames: /^craft-(darwin-arm64|linux-(arm64|x64))\.gz$/
+    template: |
+      class Craft < Formula
+        desc "Universal release tool"
+        homepage "https://craft.sentry.dev"
+        version "{{version}}"
+        license "MIT"
+        depends_on "git"
+
+        if OS.mac?
+          if Hardware::CPU.arm?
+            url "https://github.com/getsentry/craft/releases/download/{{version}}/craft-darwin-arm64.gz"
+            sha256 "{{checksums.craft-darwin-arm64__gz}}"
+          else
+            raise "Unsupported macOS CPU architecture"
+          end
+        elsif OS.linux?
+          if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
+            url "https://github.com/getsentry/craft/releases/download/{{version}}/craft-linux-arm64.gz"
+            sha256 "{{checksums.craft-linux-arm64__gz}}"
+          elsif Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
+            url "https://github.com/getsentry/craft/releases/download/{{version}}/craft-linux-x64.gz"
+            sha256 "{{checksums.craft-linux-x64__gz}}"
+          else
+            raise "Unsupported Linux CPU architecture"
+          end
+        else
+          raise "Unsupported operating system"
+        end
+
+        def install
+          bin.install Dir["craft-*"].first => "craft"
+        end
+
+        test do
+          assert_match version.to_s, shell_output("#{bin}/craft --version").chomp
+        end
+      end
+  - name: gh-pages
+>>>>>>> fe2f56cf8440a33287b4567c2cc6b9fa75ef978f

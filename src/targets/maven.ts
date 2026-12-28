@@ -6,7 +6,7 @@ import {
 import { BaseTarget } from './base';
 import { basename, extname, join, parse } from 'path';
 import { promises as fsPromises } from 'fs';
-import fetch from 'node-fetch';
+import fetch, { Response } from 'node-fetch';
 import { checkExecutableIsPresent, extractZipArchive } from '../utils/system';
 import { retrySpawnProcess, sleep } from '../utils/async';
 import { withTempDir } from '../utils/files';
@@ -18,6 +18,8 @@ import { importGPGKey } from '../utils/gpg';
 export const POM_DEFAULT_FILENAME = 'pom-default.xml';
 const POM_FILE_EXT = '.xml'; // Must include the leading `.`
 const BOM_FILE_KEY_REGEXP = new RegExp('<packaging>pom</packaging>');
+// Files that Maven writes next to an artifact. They are not artifacts.
+const SIGNATURE_OR_CHECKSUM_REGEXP = /\.(asc|md5|sha1|sha256|sha512)$/;
 
 // TODO: Make it configurable to allow for sentry-clj releases?
 export const NEXUS_API_BASE_URL =
@@ -26,6 +28,31 @@ export const CENTRAL_API_BASE_URL = 'https://central.sonatype.com/api/v1';
 const NEXUS_RETRY_DELAY = 10 * 1000; // 10s
 const SONATYPE_RETRY_DEADLINE = 120 * 60 * 1000; // 2h
 const CENTRAL_RETRY_DELAY = 60 * 1000; // 1min
+const MAX_ERROR_BODY_LENGTH = 1000;
+
+/**
+ * Builds an error message for a failed Sonatype API response. It includes the
+ * response body, because Sonatype often puts the reason for a 4xx there.
+ */
+async function describeFailedResponse(
+  prefix: string,
+  response: Response,
+): Promise<string> {
+  const message = `${prefix}: ${response.status}, ${response.statusText}`;
+  let body = '';
+  try {
+    body = (await response.text()).trim();
+  } catch {
+    // The status line is still useful without the body.
+  }
+  if (!body) {
+    return message;
+  }
+  if (body.length > MAX_ERROR_BODY_LENGTH) {
+    body = `${body.slice(0, MAX_ERROR_BODY_LENGTH)}…`;
+  }
+  return `${message}: ${body}`;
+}
 
 export type NexusRepository = {
   repositoryId: string;
@@ -325,7 +352,7 @@ export class MavenTarget extends BaseTarget {
 
     if (bomFile) {
       this.logger.debug('Found BOM: ', bomFile);
-      await this.uploadBomDistribution(bomFile);
+      await this.uploadBomDistribution(distDir, bomFile);
     } else if (pomFile) {
       this.logger.debug('Found POM: ', pomFile);
       await this.uploadPomDistribution(distDir);
@@ -388,10 +415,71 @@ export class MavenTarget extends BaseTarget {
     }
   }
 
-  private async uploadBomDistribution(bomFile: string): Promise<void> {
+  /**
+   * Returns the classified files of a POM-packaged distribution, such as
+   * native executables, the way protoc publishes them. A file named
+   * `<distDir name>-<classifier>.<type>` is uploaded with that classifier and
+   * type, so `sentry-cli-linux-x86_64.gz` becomes classifier `linux-x86_64`,
+   * type `gz`. The classifier can't contain a dot. Gradle module metadata
+   * (`.module`) is not a classified file; `uploadBomDistribution` adds it.
+   */
+  public async getClassifiedFilesInDist(
+    distDir: string,
+  ): Promise<{ files: string[]; classifiers: string[]; types: string[] }> {
+    const prefix = `${parse(distDir).base}-`;
+    const result = {
+      files: [] as string[],
+      classifiers: [] as string[],
+      types: [] as string[],
+    };
+    const filesInDir = (await fsPromises.readdir(distDir)).sort();
+    for (const file of filesInDir) {
+      if (
+        !file.startsWith(prefix) ||
+        file.endsWith('.module') ||
+        SIGNATURE_OR_CHECKSUM_REGEXP.test(file)
+      ) {
+        continue;
+      }
+      const rest = file.slice(prefix.length);
+      const dot = rest.indexOf('.');
+      if (dot <= 0 || dot === rest.length - 1) {
+        continue;
+      }
+      result.files.push(join(distDir, file));
+      result.classifiers.push(rest.slice(0, dot));
+      result.types.push(rest.slice(dot + 1));
+    }
+    return result;
+  }
+
+  private async uploadBomDistribution(
+    distDir: string,
+    bomFile: string,
+  ): Promise<void> {
+    const { files, classifiers, types } =
+      await this.getClassifiedFilesInDist(distDir);
+    // The POM of a Gradle publication points Gradle to its module metadata,
+    // so upload it too, without a classifier, like uploadPomDistribution does.
+    const moduleFile = join(distDir, `${parse(distDir).base}.module`);
+    await this.fixModuleFileName(distDir, moduleFile);
+    if (await this.fileExists(moduleFile)) {
+      files.push(moduleFile);
+      classifiers.push('');
+      types.push('module');
+    }
+    const classifiedArgs =
+      files.length > 0
+        ? [
+            `-Dfiles=${files.join(',')}`,
+            `-Dclassifiers=${classifiers.join(',')}`,
+            `-Dtypes=${types.join(',')}`,
+          ]
+        : [];
     await retrySpawnProcess(this.mavenConfig.mavenCliPath, [
       'gpg:sign-and-deploy-file',
       `-Dfile=${bomFile}`,
+      ...classifiedArgs,
       `-DpomFile=${bomFile}`,
       `-DrepositoryId=${this.mavenConfig.mavenRepoId}`,
       `-Durl=${this.mavenConfig.mavenRepoUrl}`,
@@ -744,7 +832,7 @@ export class MavenTarget extends BaseTarget {
 
     if (!response.ok) {
       throw new Error(
-        `Unable to fetch repositories: ${response.status}, ${response.statusText}`,
+        await describeFailedResponse('Unable to fetch repositories', response),
       );
     }
 
@@ -794,7 +882,10 @@ export class MavenTarget extends BaseTarget {
 
     if (!response.ok) {
       throw new Error(
-        `Unable to close repository ${repositoryId}: ${response.status}, ${response.statusText}`,
+        await describeFailedResponse(
+          `Unable to close repository ${repositoryId}`,
+          response,
+        ),
       );
     }
 
@@ -844,7 +935,10 @@ export class MavenTarget extends BaseTarget {
 
     if (!response.ok) {
       throw new Error(
-        `Unable to release repository ${repositoryId}: ${response.status}, ${response.statusText}`,
+        await describeFailedResponse(
+          `Unable to release repository ${repositoryId}`,
+          response,
+        ),
       );
     }
 

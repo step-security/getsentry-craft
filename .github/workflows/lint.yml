@@ -5,6 +5,8 @@ on:
 
 permissions: {}
 
+permissions: {}
+
 jobs:
   lint:
     name: Lint fixes

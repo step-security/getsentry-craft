@@ -25,13 +25,18 @@ import { logger } from '../logger';
 import { distance as levenshtein } from 'fastest-levenshtein';
 import path from 'node:path';
 import { discoverWorkspaces } from './workspaces';
-import { parseVersion, type SemVer } from './version';
+import { isValidVersion, parseVersion, type SemVer } from './version';
 
 export interface GitChange {
   hash: string;
   title: string;
   body: string;
   pr: string | null;
+  /**
+   * Set when the commit's paths are outside the selected workspace. Such a
+   * commit stays only if its PR has one of `changelog.includeLabels`.
+   */
+  outsideWorkspace?: boolean;
 }
 
 // This regex relies on the default GitHub behavior where it appends the PR
@@ -121,7 +126,9 @@ export async function getChangelogBaseTag(
  * Returns the latest tag whose version `accept` accepts.
  *
  * Tags without a version after the prefix, such as floating tags (`v2`) or
- * `latest`, are never release tags, so they are skipped.
+ * `latest`, are never release tags, so they are skipped. So are tags with more
+ * than a version after the prefix: with an empty prefix, `git describe` also
+ * returns other workspaces' tags, such as `api@2.5.0`.
  */
 async function findLatestTag(
   git: SimpleGit,
@@ -134,7 +141,10 @@ async function findLatestTag(
     if (!tag) {
       return tag;
     }
-    const tagVersion = parseVersion(tag.slice(tagPrefix.length));
+    const tagVersionText = tag.slice(tagPrefix.length).replace(/^v/i, '');
+    const tagVersion = isValidVersion(tagVersionText)
+      ? parseVersion(tagVersionText)
+      : null;
     if (tagVersion && accept(tagVersion)) {
       return tag;
     }
@@ -271,12 +281,18 @@ export async function getChangesSince(
     pathsByHash.set(hash, names.slice(0, -1).split('\0'));
   }
 
-  return changes.filter(commit => {
+  // Labels are only known after the PR lookup, so with included labels the
+  // commits outside the workspace are marked instead of dropped.
+  const keepOutside = getChangelogConfig().includeLabels.length > 0;
+  return changes.flatMap(commit => {
     const files = pathsByHash.get(commit.hash);
     if (!files) {
       throw new Error(`Missing changelog paths for commit ${commit.hash}`);
     }
-    return belongsToWorkspace(files);
+    if (belongsToWorkspace(files)) {
+      return [commit];
+    }
+    return keepOutside ? [{ ...commit, outsideWorkspace: true }] : [];
   });
 }
 

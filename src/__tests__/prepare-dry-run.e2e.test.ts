@@ -41,6 +41,8 @@ beforeAll(() => {
     console.log('Building craft binary for e2e tests...');
     execSync('npm run build', {
       cwd: resolve(__dirname, '../..'),
+      // Keep test builds from uploading source maps to Sentry.
+      env: { ...process.env, SENTRY_AUTH_TOKEN: '' },
       stdio: 'inherit',
     });
   }
@@ -469,7 +471,7 @@ describe('prepare --dry-run e2e', () => {
     expect((await git.branchLocal()).all).not.toContain('release/1.0.1');
   }, 60000);
 
-  test('allows a different remote release branch', async () => {
+  test('stops while another release is pending', async () => {
     tempDir = await createTestRepo();
     // eslint-disable-next-line no-restricted-syntax -- Test setup needs direct git access
     const git = simpleGit(tempDir);
@@ -480,6 +482,32 @@ describe('prepare --dry-run e2e', () => {
     await git.checkout(currentBranch);
     await git.deleteLocalBranch('release/1.0.10');
 
+    const result = await runCliExpectFailure(tempDir, [
+      'prepare',
+      '1.0.1',
+      '--dry-run',
+      '--no-input',
+    ]);
+
+    expect(result.code).toBe(1);
+    expect(result.stdout + result.stderr).toContain(
+      'Another release is already pending on remote "origin": "release/1.0.10" has no release tag.',
+    );
+    expect((await git.branchLocal()).all).not.toContain('release/1.0.1');
+  }, 60000);
+
+  test('allows a kept release branch of a tagged release', async () => {
+    tempDir = await createTestRepo();
+    // eslint-disable-next-line no-restricted-syntax -- Test setup needs direct git access
+    const git = simpleGit(tempDir);
+    const currentBranch = (await git.status()).current!;
+
+    await git.checkoutLocalBranch('release/1.0.0');
+    await git.push('origin', 'release/1.0.0');
+    await git.checkout(currentBranch);
+    await git.deleteLocalBranch('release/1.0.0');
+    await git.push('origin', 'refs/tags/1.0.0');
+
     const { stdout, stderr } = await execFileAsync(
       CLI_BIN,
       ['prepare', '1.0.1', '--dry-run', '--no-input'],
@@ -489,6 +517,117 @@ describe('prepare --dry-run e2e', () => {
     expect(stdout + stderr).toContain(
       'Created a new release branch: "release/1.0.1"',
     );
+  }, 60000);
+
+  test('stops before preparing a version tagged only on the remote', async () => {
+    tempDir = await createTestRepo();
+    // eslint-disable-next-line no-restricted-syntax -- Test setup needs direct git access
+    const git = simpleGit(tempDir);
+    const outputPath = join(tempDir, 'github-output');
+
+    // A release that finished after this checkout was made: the remote has
+    // its tag, and the local repository does not.
+    await git.addTag('1.0.1');
+    await git.push('origin', 'refs/tags/1.0.1');
+    await git.tag(['-d', '1.0.1']);
+
+    const result = await runCliExpectFailure(
+      tempDir,
+      ['prepare', '1.0.1', '--dry-run', '--no-input'],
+      { ...CLI_ENV, GITHUB_OUTPUT: outputPath },
+    );
+
+    expect(result.code).toBe(1);
+    expect(result.stdout + result.stderr).toContain(
+      'Tag "1.0.1" already exists on remote "origin". Version 1.0.1 is already released.',
+    );
+    expect(existsSync(outputPath)).toBe(false);
+    expect((await git.branchLocal()).all).not.toContain('release/1.0.1');
+  }, 60000);
+
+  test('--skip-if-pending succeeds without preparing while another release is pending', async () => {
+    tempDir = await createTestRepo();
+    // eslint-disable-next-line no-restricted-syntax -- Test setup needs direct git access
+    const git = simpleGit(tempDir);
+    const currentBranch = (await git.status()).current!;
+    const outputPath = join(tempDir, 'github-output');
+
+    await git.checkoutLocalBranch('release/1.0.10');
+    await git.push('origin', 'release/1.0.10');
+    await git.checkout(currentBranch);
+    await git.deleteLocalBranch('release/1.0.10');
+
+    const { stdout, stderr } = await execFileAsync(
+      CLI_BIN,
+      ['prepare', '1.0.1', '--skip-if-pending', '--dry-run', '--no-input'],
+      { cwd: tempDir, env: { ...CLI_ENV, GITHUB_OUTPUT: outputPath } },
+    );
+
+    expect(stdout + stderr).toContain(
+      'Skipping the release: Another release is already pending on remote "origin"',
+    );
+    expect(await readFile(outputPath, 'utf-8')).toBe('skipped=true\n');
+    expect((await git.branchLocal()).all).not.toContain('release/1.0.1');
+  }, 60000);
+
+  test('--skip-if-pending succeeds without preparing an already released version', async () => {
+    tempDir = await createTestRepo();
+    // eslint-disable-next-line no-restricted-syntax -- Test setup needs direct git access
+    const git = simpleGit(tempDir);
+    const outputPath = join(tempDir, 'github-output');
+
+    await git.addTag('1.0.1');
+    await git.push('origin', 'refs/tags/1.0.1');
+    await git.tag(['-d', '1.0.1']);
+
+    const { stdout, stderr } = await execFileAsync(
+      CLI_BIN,
+      ['prepare', '1.0.1', '--skip-if-pending', '--dry-run', '--no-input'],
+      { cwd: tempDir, env: { ...CLI_ENV, GITHUB_OUTPUT: outputPath } },
+    );
+
+    expect(stdout + stderr).toContain(
+      'Skipping the release: Tag "1.0.1" already exists on remote "origin".',
+    );
+    expect(await readFile(outputPath, 'utf-8')).toBe('skipped=true\n');
+    expect((await git.branchLocal()).all).not.toContain('release/1.0.1');
+  }, 60000);
+
+  test('--skip-if-pending succeeds without preparing when auto finds no new commits', async () => {
+    tempDir = await createTestRepo();
+    // eslint-disable-next-line no-restricted-syntax -- Test setup needs direct git access
+    const git = simpleGit(tempDir);
+    const outputPath = join(tempDir, 'github-output');
+    await writeFile(
+      join(tempDir, '.craft.yml'),
+      `minVersion: "2.14.0"
+github:
+  owner: test-owner
+  repo: test-repo
+changelog:
+  policy: none
+preReleaseCommand: ""
+targets: []
+`,
+    );
+    await git.add('.');
+    await git.commit('feat: Enable automatic versioning');
+    await git.addTag('1.1.0');
+    await git.push('origin', (await git.status()).current!);
+
+    const { stdout, stderr } = await execFileAsync(
+      CLI_BIN,
+      ['prepare', 'auto', '--skip-if-pending', '--dry-run', '--no-input'],
+      {
+        cwd: tempDir,
+        env: { ...CLI_ENV, GITHUB_TOKEN: '', GITHUB_OUTPUT: outputPath },
+      },
+    );
+
+    expect(stdout + stderr).toContain(
+      'Skipping the release: Cannot determine version automatically: no commits found since the last release.',
+    );
+    expect(await readFile(outputPath, 'utf-8')).toBe('skipped=true\n');
   }, 60000);
 
   test('emits the release branch targets, not the default branch ones', async () => {
@@ -739,6 +878,40 @@ targets: []
     expect(output).toContain('Version bump: 1.1.0-alpha.1 -> 1.1.0');
     expect(output).toContain('## 1.1.0');
     expect(output).toContain('Add foo feature in');
+  }, 60000);
+
+  test('auto releases 1.1.0 after the Python-style prerelease 1.1.0a1', async () => {
+    tempDir = await createTestRepo();
+    // eslint-disable-next-line no-restricted-syntax -- Test setup needs direct git access
+    const git = simpleGit(tempDir);
+    await writeFile(
+      join(tempDir, '.craft.yml'),
+      `minVersion: "2.14.0"
+github:
+  owner: test-owner
+  repo: test-repo
+versioning:
+  policy: auto
+changelog:
+  policy: auto
+preReleaseCommand: ""
+targets: []
+`,
+    );
+    await git.add('.');
+    await git.commit('feat: Enable automatic versioning');
+    await git.addTag('1.1.0a1');
+    await git.push('origin', (await git.status()).current!);
+
+    const { stdout, stderr } = await execFileAsync(
+      CLI_BIN,
+      ['prepare', '--dry-run', '--no-input'],
+      { cwd: tempDir, env: { ...CLI_ENV, GITHUB_TOKEN: '' } },
+    );
+
+    const output = stdout + stderr;
+    expect(output).toContain('Version bump: 1.1.0-a1 -> 1.1.0');
+    expect(output).toContain('## 1.1.0');
   }, 60000);
 
   test('auto releases 2.0.0-alpha.1 instead of 2.0.0 after 2.0.0-alpha.0', async () => {

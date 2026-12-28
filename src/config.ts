@@ -1000,31 +1000,39 @@ export async function getGlobalGitHubConfig(
   let repoGitHubConfig = getConfiguration(clearCache).github || null;
 
   if (!repoGitHubConfig) {
-    const configDir = getConfigFileDir() || '.';
-    const git = createGitClient(configDir);
-    let remoteUrl;
-    try {
-      const remotes = await git.getRemotes(true);
-      const defaultRemote =
-        remotes.find(remote => remote.name === 'origin') || remotes[0];
-      remoteUrl =
-        defaultRemote &&
-        GitUrlParse(defaultRemote.refs.push || defaultRemote.refs.fetch);
-    } catch (error) {
-      logger.warn('Error when trying to get git remotes: ', error);
-    }
-
-    if (remoteUrl?.source === 'github.com') {
-      repoGitHubConfig = {
-        owner: remoteUrl.owner,
-        repo: remoteUrl.name,
-      };
-    }
+    repoGitHubConfig = await getGitHubConfigFromGit(getConfigFileDir() || '.');
   }
 
   _globalGitHubConfigCache = Object.freeze(repoGitHubConfig);
 
   return getGlobalGitHubConfig();
+}
+
+/**
+ * Infers the GitHub owner and repo from the `origin` remote (or the first
+ * remote) of the Git repository at `directory`.
+ *
+ * @returns The owner and repo, or null when no remote points to github.com
+ */
+export async function getGitHubConfigFromGit(
+  directory: string,
+): Promise<GitHubGlobalConfig | null> {
+  const git = createGitClient(directory);
+  let remoteUrl;
+  try {
+    const remotes = await git.getRemotes(true);
+    const defaultRemote =
+      remotes.find(remote => remote.name === 'origin') || remotes[0];
+    remoteUrl =
+      defaultRemote &&
+      GitUrlParse(defaultRemote.refs.push || defaultRemote.refs.fetch);
+  } catch (error) {
+    logger.warn('Error when trying to get git remotes: ', error);
+  }
+
+  return remoteUrl?.source === 'github.com'
+    ? { owner: remoteUrl.owner, repo: remoteUrl.name }
+    : null;
 }
 
 /**
@@ -1141,6 +1149,8 @@ export interface NormalizedChangelogConfig {
   scopeGrouping: boolean;
   /** Additional workspace paths to include in automatic changelogs */
   includePaths: string[];
+  /** PR labels that include a change in automatic changelogs, wherever it is */
+  includeLabels: string[];
   /** How automatic changelogs treat files outside every workspace */
   unownedPaths: UnownedPathsPolicy;
   /** Optional summaries; omitted unless configured explicitly. */
@@ -1218,6 +1228,7 @@ export function getChangelogConfig(): NormalizedChangelogConfig {
   let policy = ChangelogPolicy.None;
   let scopeGrouping = true;
   let includePaths: string[] = [];
+  let includeLabels: string[] = [];
   let unownedPaths: UnownedPathsPolicy = 'include';
 
   // Handle legacy changelogPolicy (deprecated)
@@ -1247,6 +1258,9 @@ export function getChangelogConfig(): NormalizedChangelogConfig {
       if (config.changelog.includePaths !== undefined) {
         includePaths = config.changelog.includePaths;
       }
+      if (config.changelog.includeLabels !== undefined) {
+        includeLabels = config.changelog.includeLabels;
+      }
       if (config.changelog.unownedPaths !== undefined) {
         unownedPaths = config.changelog.unownedPaths;
       }
@@ -1258,6 +1272,7 @@ export function getChangelogConfig(): NormalizedChangelogConfig {
     policy,
     scopeGrouping,
     includePaths,
+    includeLabels,
     unownedPaths,
     aiSummary:
       typeof config.changelog === 'object'

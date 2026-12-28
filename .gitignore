@@ -1,6 +1,12 @@
 coverage/
+<<<<<<< b3db682710ee24f109b1b43da20243e930277165
 dist/*
 !dist/craft
+=======
+dist/
+# The attest-npm action runs its committed bundle.
+!attest-npm/dist/
+>>>>>>> fe2f56cf8440a33287b4567c2cc6b9fa75ef978f
 node_modules/
 
 # Docs build artifacts

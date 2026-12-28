@@ -3,7 +3,6 @@ import { createHash, Hash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import split from 'split';
-import * as tar from 'tar';
 import StreamZip from 'node-stream-zip';
 
 import { logger } from '../logger';
@@ -501,6 +500,7 @@ export async function runWithExecutable(
 }
 
 /**
+<<<<<<< b3db682710ee24f109b1b43da20243e930277165
  * Extracts a source code tarball in the specified directory
  *
  * The tarball should contain a top level directory that contains all source
@@ -524,6 +524,8 @@ export async function extractSourcesFromTarStream(
 }
 
 /**
+=======
+>>>>>>> fe2f56cf8440a33287b4567c2cc6b9fa75ef978f
  * Extracts a ZIP archive in the specified directory
  *
  * @param filePath An archive path
