@@ -13729,7 +13729,7 @@ var require_fetch = __commonJS({
     function handleFetchDone(response) {
       finalizeAndReportTiming(response, "fetch");
     }
-    function fetch2(input, init = void 0) {
+    function fetch3(input, init = void 0) {
       webidl.argumentLengthCheck(arguments, 1, "globalThis.fetch");
       let p = createDeferredPromise();
       let requestObject;
@@ -14684,7 +14684,7 @@ var require_fetch = __commonJS({
       }
     }
     module2.exports = {
-      fetch: fetch2,
+      fetch: fetch3,
       Fetch,
       fetching,
       finalizeAndReportTiming
@@ -19234,7 +19234,7 @@ var require_undici = __commonJS({
     module2.exports.setGlobalDispatcher = setGlobalDispatcher;
     module2.exports.getGlobalDispatcher = getGlobalDispatcher;
     var fetchImpl = require_fetch().fetch;
-    module2.exports.fetch = async function fetch2(init, options = void 0) {
+    module2.exports.fetch = async function fetch3(init, options = void 0) {
       try {
         return await fetchImpl(init, options);
       } catch (err) {
@@ -31674,7 +31674,7 @@ var require_lib3 = __commonJS({
     var { getNodeRequestOptions } = Request;
     var FetchError = require_fetch_error();
     var AbortError = require_abort_error();
-    var fetch2 = async (url, opts) => {
+    var fetch3 = async (url, opts) => {
       if (/^data:/.test(url)) {
         const request2 = new Request(url, opts);
         return Promise.resolve().then(() => new Promise((resolve, reject) => {
@@ -31762,7 +31762,7 @@ var require_lib3 = __commonJS({
         req.on("response", (res) => {
           clearTimeout(reqTimeout);
           const headers = createHeadersLenient(res.headers);
-          if (fetch2.isRedirect(res.statusCode)) {
+          if (fetch3.isRedirect(res.statusCode)) {
             const location = headers.get("Location");
             let locationURL = null;
             try {
@@ -31823,7 +31823,7 @@ var require_lib3 = __commonJS({
                 requestOpts.body = void 0;
                 requestOpts.headers.delete("content-length");
               }
-              resolve(fetch2(new Request(locationURL, requestOpts)));
+              resolve(fetch3(new Request(locationURL, requestOpts)));
               finalize();
               return;
             }
@@ -31909,13 +31909,13 @@ var require_lib3 = __commonJS({
         writeToStream(req, request2);
       });
     };
-    module2.exports = fetch2;
-    fetch2.isRedirect = (code) => code === 301 || code === 302 || code === 303 || code === 307 || code === 308;
-    fetch2.Headers = Headers2;
-    fetch2.Request = Request;
-    fetch2.Response = Response;
-    fetch2.FetchError = FetchError;
-    fetch2.AbortError = AbortError;
+    module2.exports = fetch3;
+    fetch3.isRedirect = (code) => code === 301 || code === 302 || code === 303 || code === 307 || code === 308;
+    fetch3.Headers = Headers2;
+    fetch3.Request = Request;
+    fetch3.Response = Response;
+    fetch3.FetchError = FetchError;
+    fetch3.AbortError = AbortError;
   }
 });
 
@@ -55297,7 +55297,7 @@ var require_package5 = __commonJS({
 var require_remote = __commonJS({
   "node_modules/make-fetch-happen/lib/remote.js"(exports2, module2) {
     var { Minipass } = require_commonjs();
-    var fetch2 = require_lib3();
+    var fetch3 = require_lib3();
     var promiseRetry = require_promise_retry();
     var ssri = require_lib4();
     var { log } = require_lib10();
@@ -55341,9 +55341,9 @@ var require_remote = __commonJS({
         redirect: "manual"
       };
       return promiseRetry(async (retryHandler, attemptNum) => {
-        const req = new fetch2.Request(request2, _opts);
+        const req = new fetch3.Request(request2, _opts);
         try {
-          let res = await fetch2(req, _opts);
+          let res = await fetch3(req, _opts);
           if (_opts.integrity && res.status === 200) {
             const integrityStream = ssri.integrityStream({
               algorithms: _opts.algorithms,
@@ -55355,7 +55355,7 @@ var require_remote = __commonJS({
             }, res.body, integrityStream);
             integrityStream.on("integrity", (i) => pipeline.emit("integrity", i));
             integrityStream.on("size", (s) => pipeline.emit("size", s));
-            res = new fetch2.Response(pipeline, res);
+            res = new fetch3.Response(pipeline, res);
             res.body.hasIntegrityEmitter = true;
           }
           res.headers.set("x-fetch-attempts", attemptNum);
@@ -55371,7 +55371,7 @@ var require_remote = __commonJS({
           return res;
         } catch (err) {
           const code = err.code === "EPROMISERETRY" ? err.retried.code : err.code;
-          const isRetryError = err.retried instanceof fetch2.Response || RETRY_ERRORS.includes(code) && RETRY_TYPES.includes(err.type);
+          const isRetryError = err.retried instanceof fetch3.Response || RETRY_ERRORS.includes(code) && RETRY_TYPES.includes(err.type);
           if (req.method === "POST" || isRetryError) {
             throw err;
           }
@@ -55835,7 +55835,7 @@ var require_fetch2 = __commonJS({
         options: _opts
       };
     };
-    var fetch2 = async (request2, options) => {
+    var fetch3 = async (request2, options) => {
       const response = CachePolicy.storable(request2, options) ? await cache(request2, options) : await remote(request2, options);
       if (!["GET", "HEAD"].includes(request2.method) && response.status >= 200 && response.status <= 399) {
         await cache.invalidate(request2, options);
@@ -55844,9 +55844,9 @@ var require_fetch2 = __commonJS({
         return response;
       }
       const redirect = getRedirect(request2, response, options);
-      return fetch2(redirect.request, redirect.options);
+      return fetch3(redirect.request, redirect.options);
     };
-    module2.exports = fetch2;
+    module2.exports = fetch3;
   }
 });
 
@@ -55855,11 +55855,11 @@ var require_lib12 = __commonJS({
   "node_modules/make-fetch-happen/lib/index.js"(exports2, module2) {
     var { FetchError, Headers: Headers2, Request, Response } = require_lib3();
     var configureOptions = require_options();
-    var fetch2 = require_fetch2();
+    var fetch3 = require_fetch2();
     var makeFetchHappen = (url, opts) => {
       const options = configureOptions(opts);
       const request2 = new Request(url, options);
-      return fetch2(request2, options);
+      return fetch3(request2, options);
     };
     makeFetchHappen.defaults = (defaultUrl, defaultOptions = {}, wrappedFetch = makeFetchHappen) => {
       if (typeof defaultUrl === "object") {
@@ -57780,8 +57780,8 @@ function isPlainObject2(value) {
 }
 var noop = () => "";
 async function fetchWrapper(requestOptions) {
-  const fetch2 = requestOptions.request?.fetch || globalThis.fetch;
-  if (!fetch2) {
+  const fetch3 = requestOptions.request?.fetch || globalThis.fetch;
+  if (!fetch3) {
     throw new Error(
       "fetch is not set. Please pass a fetch implementation as new Octokit({ request: { fetch }}). Learn more at https://github.com/octokit/octokit.js/#fetch-missing"
     );
@@ -57797,7 +57797,7 @@ async function fetchWrapper(requestOptions) {
   );
   let fetchResponse;
   try {
-    fetchResponse = await fetch2(requestOptions.url, {
+    fetchResponse = await fetch3(requestOptions.url, {
       method: requestOptions.method,
       body,
       redirect: requestOptions.request?.redirect,
@@ -67371,7 +67371,51 @@ async function npmSubject(tarball) {
 }
 
 // src/attest-npm/index.ts
+async function validateSubscription() {
+  const upstream = "getsentry/craft";
+  const actionRepo = process.env.GITHUB_ACTION_REPOSITORY ?? "";
+  const docsUrl = "https://docs.stepsecurity.io/actions/stepsecurity-maintained-actions";
+  const repoPrivate = process.env.REPO_PRIVATE === "true";
+  process.stdout.write(
+    `
+\x1B[1;36mStepSecurity Maintained Action\x1B[0m
+Secure drop-in replacement for ${upstream}
+`
+  );
+  if (!repoPrivate) {
+    process.stdout.write("\x1B[32m\u2713 Free for public repositories\x1B[0m\n");
+  }
+  process.stdout.write(`\x1B[36mLearn more:\x1B[0m ${docsUrl}
+
+`);
+  if (repoPrivate) {
+    const serverUrl = process.env.GITHUB_SERVER_URL ?? "https://github.com";
+    const repo = process.env.GITHUB_REPOSITORY ?? "";
+    const body = serverUrl !== "https://github.com" ? JSON.stringify({ action: actionRepo, ghes_server: serverUrl }) : JSON.stringify({ action: actionRepo });
+    const apiUrl = `https://agent.api.stepsecurity.io/v1/github/${repo}/actions/maintained-actions-subscription`;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3e3);
+      const response = await fetch(apiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      if (response.status === 403) {
+        setFailed(
+          `This action requires a StepSecurity subscription for private repositories. Learn more: ${docsUrl}`
+        );
+        process.exit(1);
+      }
+    } catch {
+      console.log("Timeout or API not reachable. Continuing to next step.");
+    }
+  }
+}
 async function main() {
+  await validateSubscription();
   const patterns = getMultilineInput("tarballs", { required: true });
   const token = getInput("github-token", { required: true });
   const tarballs = (await Ns(patterns, { nodir: true })).sort();
