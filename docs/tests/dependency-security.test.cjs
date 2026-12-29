@@ -260,13 +260,19 @@ const { spawnSync } = require('node:child_process');
 const unstorageRequire = createRequire(astroRequire.resolve('unstorage'));
 const picomatchCopies = {
   '4.0.7 (astro, @astrojs/internal-helpers)': astroRequire.resolve('picomatch'),
-  '2.3.2 (astro > unstorage > anymatch)': createRequire(unstorageRequire.resolve('anymatch')).resolve('picomatch'),
+  '2.3.2 (astro > unstorage > anymatch)': createRequire(
+    unstorageRequire.resolve('anymatch'),
+  ).resolve('picomatch'),
 };
 const picomatchRedos = require.resolve('./fixtures/picomatch-redos.cjs');
 
 for (const [name, picomatchPath] of Object.entries(picomatchCopies)) {
   test(`GHSA-fc5q-39xc-vjpf: picomatch ${name} rejects crafted input without backtracking`, () => {
-    const result = spawnSync(process.execPath, [picomatchRedos, picomatchPath], { encoding: 'utf8', timeout: 10_000 });
+    const result = spawnSync(
+      process.execPath,
+      [picomatchRedos, picomatchPath],
+      { encoding: 'utf8', timeout: 10_000 },
+    );
     assert.equal(result.error, undefined);
     assert.equal(result.stderr, '');
     assert.equal(result.status, 0);

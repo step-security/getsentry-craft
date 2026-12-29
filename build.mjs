@@ -1,6 +1,10 @@
 import { chmod, readFile, rename, stat, unlink, writeFile } from 'fs/promises';
+import { createRequire } from 'module';
+import { dirname, join } from 'path';
 import esbuild from 'esbuild';
 import { sentryEsbuildPlugin } from '@sentry/esbuild-plugin';
+
+const _require = createRequire(import.meta.url);
 
 // jsonc-parser ships a UMD entry (its `main`) whose body does runtime
 // `require("./impl/format")` etc. esbuild can't follow those dynamic sibling
@@ -32,7 +36,27 @@ const jsoncParserEsmPlugin = {
   },
 };
 
-const plugins = [jsoncParserEsmPlugin];
+// Handles ?raw imports (a Vite feature esbuild doesn't support natively) and
+// bypasses the textlint-rule-terminology exports map to reach terms.jsonc.
+const rawImportPlugin = {
+  name: 'raw-import',
+  setup(build) {
+    build.onResolve({ filter: /\?raw$/ }, async args => {
+      const basePath = args.path.slice(0, -4);
+      if (basePath === 'textlint-rule-terminology/terms.jsonc') {
+        const pkgMain = _require.resolve('textlint-rule-terminology');
+        return { path: join(dirname(pkgMain), '..', 'terms.jsonc') };
+      }
+      return build.resolve(basePath, {
+        importer: args.importer,
+        kind: args.kind,
+        resolveDir: args.resolveDir,
+      });
+    });
+  },
+};
+
+const plugins = [jsoncParserEsmPlugin, rawImportPlugin];
 
 // Only add Sentry plugin if auth token is available (production builds on master)
 if (process.env.SENTRY_AUTH_TOKEN) {

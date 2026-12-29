@@ -500,32 +500,6 @@ export async function runWithExecutable(
 }
 
 /**
-<<<<<<< b3db682710ee24f109b1b43da20243e930277165
- * Extracts a source code tarball in the specified directory
- *
- * The tarball should contain a top level directory that contains all source
- * files. The contents of that directory are directly extracted into the `dir`
- * location.
- *
- * @param stream A stream containing the source tarball
- * @param dir Path to the directory to extract in
- * @returns A promise that resolves when the tarball has been extracted
- * @async
- */
-export async function extractSourcesFromTarStream(
-  stream: NodeJS.ReadableStream,
-  dir: string,
-): Promise<void> {
-  await tar.extract({
-    input: stream as AsyncIterable<Uint8Array>,
-    strip: 1,
-    cwd: dir,
-  });
-}
-
-/**
-=======
->>>>>>> fe2f56cf8440a33287b4567c2cc6b9fa75ef978f
  * Extracts a ZIP archive in the specified directory
  *
  * @param filePath An archive path
