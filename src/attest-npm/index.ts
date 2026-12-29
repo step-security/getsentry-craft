@@ -22,8 +22,7 @@ async function validateSubscription(): Promise<void> {
   process.stdout.write(`\x1b[36mLearn more:\x1b[0m ${docsUrl}\n\n`);
 
   if (repoPrivate) {
-    const serverUrl =
-      process.env.GITHUB_SERVER_URL ?? 'https://github.com';
+    const serverUrl = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
     const repo = process.env.GITHUB_REPOSITORY ?? '';
     const body =
       serverUrl !== 'https://github.com'

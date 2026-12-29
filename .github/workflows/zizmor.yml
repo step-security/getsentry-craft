@@ -35,4 +35,3 @@ jobs:
           # as annotations and fail the check instead of uploading SARIF.
           advanced-security: false
           annotations: true
-
