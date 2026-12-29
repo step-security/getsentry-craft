@@ -1,14 +1,14 @@
 /**
  * Tests for changelog extraction and parsing functions.
  * - extractScope: Extracts scope from conventional commit titles
- * - formatScopeTitle: Formats scope for display
  * - extractChangelogEntry: Extracts custom changelog entries from PR bodies
+ * - extractReleaseNotes: Extracts GitHub alerts from PR bodies
  */
 
 import {
   extractScope,
-  formatScopeTitle,
   extractChangelogEntry,
+  extractReleaseNotes,
 } from '../changelog';
 
 describe('extractScope', () => {
@@ -39,21 +39,6 @@ describe('extractScope', () => {
     ['feat(): empty scope', null],
   ])('returns null for "%s"', (title, expected) => {
     expect(extractScope(title)).toBe(expected);
-  });
-});
-
-describe('formatScopeTitle', () => {
-  it.each([
-    ['api', 'Api'],
-    ['ui', 'Ui'],
-    ['my-component', 'My Component'],
-    ['my_component', 'My Component'],
-    ['multi-word-scope', 'Multi Word Scope'],
-    ['multi_word_scope', 'Multi Word Scope'],
-    ['API', 'API'],
-    ['mycomponent', 'Mycomponent'],
-  ])('formats "%s" as "%s"', (scope, expected) => {
-    expect(formatScopeTitle(scope)).toBe(expected);
   });
 });
 
@@ -196,6 +181,53 @@ Intro paragraph:
 - Second item`;
 
       expect(extractChangelogEntry(prBody)).toMatchSnapshot();
+    });
+  });
+
+  describe('HTML comments', () => {
+    it('stops at a comment after the content', () => {
+      const prBody = `### Changelog Entry
+
+The maven target publishes classified files.
+
+<!-- junior-request-attribution:start -->
+via @BYK.
+<!-- junior-request-attribution:end -->
+
+<!-- junior-session-footer:start -->
+
+--
+
+[View Session](https://example.com/session)
+
+<!-- junior-session-footer:end -->
+`;
+
+      expect(extractChangelogEntry(prBody)).toEqual([
+        { text: 'The maven target publishes classified files.' },
+      ]);
+    });
+
+    it('skips comments before the content', () => {
+      const prBody = `### Changelog Entry
+
+<!-- Describe the change for users. -->
+
+- Add OAuth2 authentication
+- Add session management`;
+
+      expect(extractChangelogEntry(prBody)).toEqual([
+        { text: 'Add OAuth2 authentication' },
+        { text: 'Add session management' },
+      ]);
+    });
+
+    it('returns null when the section only has comments', () => {
+      const prBody = `### Changelog Entry
+
+<!-- Describe the change for users. -->`;
+
+      expect(extractChangelogEntry(prBody)).toBeNull();
     });
   });
 });
@@ -425,5 +457,79 @@ Some hidden content here.
       '  <summary>Click to expand</summary>',
     );
     expect(result![0].nestedContent).toContain('  </details>');
+  });
+});
+
+describe('extractReleaseNotes', () => {
+  it('extracts GitHub alerts from the changelog entry section', () => {
+    const prBody = `### Description
+
+> [!NOTE]
+> Not in the changelog entry section.
+
+### Changelog Entry
+
+> [!IMPORTANT]
+> This release bundles Sentry CLI v3.
+> Self-hosted users need Sentry 24.11.1 or newer.
+
+- Bump Sentry CLI to v3
+
+> [!warning]
+> Second note.
+
+### Issues`;
+
+    expect(extractReleaseNotes(prBody)).toEqual([
+      '> [!IMPORTANT]\n> This release bundles Sentry CLI v3.\n> Self-hosted users need Sentry 24.11.1 or newer.',
+      '> [!warning]\n> Second note.',
+    ]);
+  });
+
+  it('keeps alerts out of changelog entries', () => {
+    const prBody = `### Changelog Entry
+
+> [!CAUTION]
+> Breaking change.
+
+- Bump Sentry CLI to v3`;
+
+    expect(extractChangelogEntry(prBody)).toEqual([
+      { text: 'Bump Sentry CLI to v3' },
+    ]);
+  });
+
+  it('returns no entries when the section only has an alert', () => {
+    const prBody = `### Changelog Entry
+
+> [!TIP]
+> Try the new option.`;
+
+    expect(extractChangelogEntry(prBody)).toBeNull();
+    expect(extractReleaseNotes(prBody)).toEqual([
+      '> [!TIP]\n> Try the new option.',
+    ]);
+  });
+
+  it('ignores blockquotes that are not GitHub alerts', () => {
+    const prBody = `### Changelog Entry
+
+> Just a quote.
+
+> [!NOTE] with text on the marker line
+
+- Entry`;
+
+    expect(extractReleaseNotes(prBody)).toEqual([]);
+  });
+
+  it('handles CRLF line endings', () => {
+    const prBody = '### Changelog Entry\r\n\r\n> [!NOTE]\r\n> Hi\r\n';
+    expect(extractReleaseNotes(prBody)).toEqual(['> [!NOTE]\n> Hi']);
+  });
+
+  it('returns an empty list without a changelog entry section', () => {
+    expect(extractReleaseNotes(null)).toEqual([]);
+    expect(extractReleaseNotes('> [!NOTE]\n> Hi')).toEqual([]);
   });
 });

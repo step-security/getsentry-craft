@@ -1,6 +1,12 @@
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import path from 'path';
 import { load } from 'js-yaml';
+
+import type {
+  GitHubGlobalConfig,
+  TargetConfig,
+} from '../schemas/project_config';
+import { discoverWorkspaces } from './workspaces';
 
 /**
  * GitHub Action manifest structure (partial, only what we need)
@@ -79,4 +85,71 @@ export function isCompiledGitHubAction(rootDir: string): boolean {
     // If we can't parse the YAML, assume it's not a compiled action
     return false;
   }
+}
+
+/**
+ * Detects the package registry targets of a project from the manifest files
+ * in its root directory. `craft init` uses this to propose a configuration.
+ *
+ * @param rootDir The root directory of the project
+ * @param github The project's GitHub repo, which names its Docker image
+ * @returns Target configs in a stable order; empty when nothing matches
+ */
+export async function detectTargets(
+  rootDir: string,
+  github?: GitHubGlobalConfig | null,
+): Promise<TargetConfig[]> {
+  const targets: TargetConfig[] = [];
+
+  const packageJson = readTextFile(rootDir, 'package.json');
+  if (packageJson) {
+    const workspaces = await discoverWorkspaces(rootDir);
+    if (workspaces.packages.some(pkg => !pkg.private)) {
+      targets.push({ name: 'npm', workspaces: true });
+    } else {
+      try {
+        if (!(JSON.parse(packageJson) as { private?: boolean }).private) {
+          targets.push({ name: 'npm' });
+        }
+      } catch {
+        // Not valid JSON, so not something npm can publish.
+      }
+    }
+  }
+
+  const pyproject = readTextFile(rootDir, 'pyproject.toml');
+  if (
+    /^\[(project|tool\.poetry)\]/m.test(pyproject ?? '') ||
+    existsSync(path.join(rootDir, 'setup.py'))
+  ) {
+    targets.push({ name: 'pypi' });
+  }
+
+  if (
+    /^\[(package|workspace)\]/m.test(readTextFile(rootDir, 'Cargo.toml') ?? '')
+  ) {
+    targets.push({ name: 'crates' });
+  }
+
+  if (readdirSync(rootDir).some(file => file.endsWith('.gemspec'))) {
+    targets.push({ name: 'gem' });
+  }
+
+  if (existsSync(path.join(rootDir, 'pubspec.yaml'))) {
+    targets.push({ name: 'pub-dev' });
+  }
+
+  if (existsSync(path.join(rootDir, 'mix.exs'))) {
+    targets.push({ name: 'hex' });
+  }
+
+  // Without a GitHub repo there is no image name to propose. With one, use
+  // the repo's GitHub Container Registry image, which needs no extra
+  // credentials in GitHub Actions.
+  if (github && existsSync(path.join(rootDir, 'Dockerfile'))) {
+    const image = `ghcr.io/${github.owner}/${github.repo}`.toLowerCase();
+    targets.push({ name: 'docker', source: image, target: image });
+  }
+
+  return targets;
 }

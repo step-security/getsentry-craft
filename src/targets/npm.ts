@@ -27,7 +27,7 @@ import {
   topologicalSortPackages,
   WorkspacePackage,
 } from '../utils/workspaces';
-import { BaseTarget } from './base';
+import { BaseTarget, TargetCredential } from './base';
 import {
   BaseArtifactProvider,
   RemoteArtifact,
@@ -48,11 +48,41 @@ export const NPM_BIN = process.env.NPM_BIN || 'npm';
 /** Command to launch "yarn" */
 export const YARN_BIN = process.env.YARN_BIN || 'yarn';
 
+/**
+ * Default registry that the npm target publishes to and authenticates
+ * against. The target's `registry` option overrides it.
+ *
+ * Passed as `npm_config_registry` so that a repo's own `.npmrc` (for example,
+ * one that points installs at a mirror or proxy) does not redirect publishing.
+ */
+export const NPM_REGISTRY_URL = 'https://registry.npmjs.org/';
+
+/** Environment for npm/yarn calls, pinned to the given registry. */
+function npmEnv(registry: string): NodeJS.ProcessEnv {
+  return { ...process.env, npm_config_registry: registry };
+}
+
+/** `.npmrc` line that passes NPM_TOKEN as the auth token for the registry. */
+function registryAuthLine(registry: string): string {
+  // npm keys auth by the registry URL without its protocol, e.g. `//host/path/`
+  return `${registry.replace(/^https?:/, '')}:_authToken=\${${NPM_TOKEN_ENV_VAR}}`;
+}
+
 const NPM_MIN_MAJOR = 5;
 const NPM_MIN_MINOR = 6;
 
 /** Minimum npm version required for OIDC trusted publishing support */
 const NPM_OIDC_MIN_VERSION: SemVer = { major: 11, minor: 5, patch: 1 };
+
+/**
+ * Older npm versions ignore --provenance-file under OIDC and upload provenance
+ * generated in the publish environment instead (npm/cli#9882, backported to 11.20.0).
+ */
+function honorsProvenanceFileWithOidc({ major, minor }: SemVer): boolean {
+  return (
+    major > 12 || (major === 12 && minor >= 1) || (major === 11 && minor >= 20)
+  );
+}
 
 const NPM_TOKEN_ENV_VAR = 'NPM_TOKEN';
 
@@ -74,6 +104,10 @@ function isOidcEnvironment(): boolean {
 
 /** A regular expression used to find the package tarball */
 const DEFAULT_PACKAGE_REGEX = /^.*\d\.\d.*\.tgz$/;
+
+/** Sigstore provenance bundles are named after their tarball: `<tarball>.sigstore` */
+const PROVENANCE_BUNDLE_SUFFIX = '.sigstore';
+const PROVENANCE_BUNDLE_REGEX = /\.tgz\.sigstore$/;
 
 /** Access specifiers for NPM packages. See npm-publish doc for more info */
 export enum NpmPackageAccess {
@@ -138,6 +172,8 @@ export interface NpmTargetOptions {
   token?: string;
   /** Whether to use OIDC trusted publishing instead of token-based auth */
   useOidc: boolean;
+  /** Registry URL to publish to and authenticate against, ending in `/` */
+  registry: string;
 }
 
 /** Fields on the npm target config accessed at runtime */
@@ -145,6 +181,7 @@ interface NpmTargetConfigFields extends Record<string, unknown> {
   access?: NpmPackageAccess;
   checkPackageName?: string;
   oidc?: boolean;
+  registry?: string;
 }
 
 /** Options for running the NPM publish command */
@@ -155,12 +192,22 @@ interface NpmPublishOptions {
   version: string;
   /** A tag to use for the publish. If not set, defaults to "latest" */
   tag?: string;
+  /** Path to a pre-built Sigstore provenance bundle for this package */
+  provenanceFile?: string;
 }
 
 /**
  * Target responsible for publishing releases on NPM
  */
 export class NpmTarget extends BaseTarget {
+  public static readonly credentials: readonly TargetCredential[] = [
+    {
+      name: 'NPM_TOKEN',
+      description:
+        'npm automation token, not needed with trusted publishing (OIDC)',
+    },
+  ];
+
   /** Target name */
   public readonly name: string = 'npm';
   /** Target options */
@@ -296,6 +343,9 @@ export class NpmTarget extends BaseTarget {
       }
       if (config.oidc) {
         expandedTarget.oidc = config.oidc;
+      }
+      if (config.registry) {
+        expandedTarget.registry = config.registry;
       }
 
       return expandedTarget;
@@ -792,6 +842,7 @@ export class NpmTarget extends BaseTarget {
       useYarn: !useOidc && (!!process.env.USE_YARN || !hasExecutable(NPM_BIN)),
       token: token || undefined,
       useOidc,
+      registry: parseRegistry(config.registry),
     };
 
     if (config.access) {
@@ -845,6 +896,10 @@ export class NpmTarget extends BaseTarget {
       args.push(`--tag=${options.tag}`);
     }
 
+    if (options.provenanceFile) {
+      args.push(`--provenance-file=${options.provenanceFile}`);
+    }
+
     // The path has to be pushed always as the last arg
     args.push(path);
 
@@ -854,7 +909,7 @@ export class NpmTarget extends BaseTarget {
       // NPM_ID_TOKEN on GitLab CI). Do NOT inject a custom .npmrc or NPM_TOKEN —
       // that would override npm's OIDC detection.
       const spawnOptions: SpawnOptions = {};
-      spawnOptions.env = { ...process.env };
+      spawnOptions.env = npmEnv(this.npmConfig.registry);
       if (options.otp) {
         spawnOptions.env.NPM_CONFIG_OTP = options.otp;
       }
@@ -868,17 +923,14 @@ export class NpmTarget extends BaseTarget {
     return withTempFile(filePath => {
       // Pass OTP if configured
       const spawnOptions: SpawnOptions = {};
-      spawnOptions.env = { ...process.env };
+      spawnOptions.env = npmEnv(this.npmConfig.registry);
       if (options.otp) {
         spawnOptions.env.NPM_CONFIG_OTP = options.otp;
       }
       spawnOptions.env[NPM_TOKEN_ENV_VAR] = this.npmConfig.token;
       // NOTE(byk): Use npm_config_userconfig instead of --userconfig for yarn compat
       spawnOptions.env.npm_config_userconfig = filePath;
-      writeFileSync(
-        filePath,
-        `//registry.npmjs.org/:_authToken=\${${NPM_TOKEN_ENV_VAR}}`,
-      );
+      writeFileSync(filePath, registryAuthLine(this.npmConfig.registry));
 
       // Disable output buffering because NPM/Yarn can ask us for one-time passwords
       return spawnProcess(bin, args, spawnOptions, {
@@ -922,16 +974,71 @@ export class NpmTarget extends BaseTarget {
       publishOptions.tag = tag;
     }
 
+    // Not filtered through this target's include/exclude options: those
+    // match tarball names and would drop the bundles.
+    const provenanceBundles = new Map(
+      (
+        await this.artifactProvider.filterArtifactsForRevision(revision, {
+          includeNames: PROVENANCE_BUNDLE_REGEX,
+        })
+      ).map(bundle => [bundle.filename, bundle]),
+    );
+    if (
+      this.npmConfig.useOidc &&
+      packageFiles.some(file =>
+        provenanceBundles.has(file.filename + PROVENANCE_BUNDLE_SUFFIX),
+      ) &&
+      this.npmVersion &&
+      !honorsProvenanceFileWithOidc(this.npmVersion)
+    ) {
+      const { major, minor, patch } = this.npmVersion;
+      throw new ConfigurationError(
+        `npm ${major}.${minor}.${patch} ignores provenance bundles under OIDC trusted publishing. ` +
+          'Use npm >= 11.20.0 (or >= 12.1.0 on npm 12).',
+      );
+    }
+
     await Promise.all(
       packageFiles.map(async (file: RemoteArtifact) => {
         const path = await this.artifactProvider.downloadArtifact(file);
-        this.logger.info(`Releasing ${file.filename} to NPM`);
-        return this.publishPackage(path, publishOptions);
+        const bundle = provenanceBundles.get(
+          file.filename + PROVENANCE_BUNDLE_SUFFIX,
+        );
+        let provenanceFile: string | undefined;
+        if (bundle && this.npmConfig.useYarn) {
+          this.logger.warn(
+            `Ignoring ${bundle.filename}: yarn cannot attach provenance bundles`,
+          );
+        } else if (bundle) {
+          provenanceFile = await this.artifactProvider.downloadArtifact(bundle);
+        }
+        this.logger.info(
+          `Releasing ${file.filename} to NPM${
+            provenanceFile ? ' with provenance' : ''
+          }`,
+        );
+        return this.publishPackage(path, { ...publishOptions, provenanceFile });
       }),
     );
 
     this.logger.info('NPM release complete');
   }
+}
+
+/**
+ * Validate the `registry` option and normalize it to end in `/`.
+ * Defaults to {@link NPM_REGISTRY_URL}.
+ */
+function parseRegistry(registry: unknown): string {
+  if (registry === undefined) {
+    return NPM_REGISTRY_URL;
+  }
+  if (typeof registry !== 'string' || !/^https?:\/\/[^/]/.test(registry)) {
+    throw new ConfigurationError(
+      `Invalid value for "npm.registry" option: ${registry}`,
+    );
+  }
+  return registry.endsWith('/') ? registry : `${registry}/`;
 }
 
 /**
@@ -956,17 +1063,14 @@ export async function getLatestVersion(
       // Token available: authenticate via temporary .npmrc
       response = await withTempFile(filePath => {
         const spawnOptions: SpawnOptions = {};
-        spawnOptions.env = { ...process.env };
+        spawnOptions.env = npmEnv(npmConfig.registry);
         if (otp) {
           spawnOptions.env.NPM_CONFIG_OTP = otp;
         }
         spawnOptions.env[NPM_TOKEN_ENV_VAR] = npmConfig.token;
         // NOTE(byk): Use npm_config_userconfig instead of --userconfig for yarn compat
         spawnOptions.env.npm_config_userconfig = filePath;
-        writeFileSync(
-          filePath,
-          `//registry.npmjs.org/:_authToken=\${${NPM_TOKEN_ENV_VAR}}`,
-        );
+        writeFileSync(filePath, registryAuthLine(npmConfig.registry));
 
         return spawnProcess(bin, args, spawnOptions);
       });
@@ -974,8 +1078,7 @@ export async function getLatestVersion(
       // No token (OIDC mode without NPM_TOKEN): run without auth.
       // Works for public packages; private packages will fail and return undefined.
       const spawnOptions: SpawnOptions = {};
-      spawnOptions.env = { ...process.env };
-      delete spawnOptions.env['npm_config_userconfig'];
+      spawnOptions.env = npmEnv(npmConfig.registry);
       if (otp) {
         spawnOptions.env.NPM_CONFIG_OTP = otp;
       }

@@ -13,6 +13,7 @@ import {
   getChangelogConfig,
 } from '../config';
 import { getChangesSince, getWorkspaceChangeFilter } from './git';
+import { ConfigurationError } from './errors';
 import { getGitHubClient } from './githubApi';
 import { getVersion } from './version';
 import type { AiSummaryConfig } from '../schemas/project_config';
@@ -23,6 +24,7 @@ import {
   formatSummaryText,
   type SummaryCategory,
 } from './ai-summary';
+import { formatScopeTitle } from './scopeTerms';
 
 /** Information about the current (unmerged) PR to inject into changelog */
 export interface CurrentPRInfo {
@@ -104,7 +106,26 @@ async function fetchPRFiles(prNumber: number): Promise<string[]> {
 }
 
 interface CommitAuthors {
-  nodes: Array<{ user: { login: string } | null }>;
+  nodes: Array<{ email?: string | null; user: { login: string } | null }>;
+}
+
+/**
+ * Commit emails of AI coding agents that add themselves as co-authors. Some,
+ * like `noreply@anthropic.com`, resolve to a regular GitHub user (`claude`)
+ * instead of a bot account, so their login alone does not identify them.
+ */
+const AI_AGENT_EMAILS = new Set([
+  'noreply@anthropic.com',
+  'claude@anthropic.com',
+  'noreply@openai.com',
+  'codex@openai.com',
+  'cursoragent@cursor.com',
+  'devin@cognition.ai',
+  '175728472+copilot@users.noreply.github.com',
+]);
+
+function isAIAgentEmail(email: string | null | undefined): boolean {
+  return Boolean(email && AI_AGENT_EMAILS.has(email.toLowerCase()));
 }
 
 /** PRs keyed by `P<number>` aliases, `null` for numbers that are not PRs */
@@ -115,11 +136,19 @@ interface PRCommitAuthorsResult {
   >;
 }
 
-/** Returns the GitHub logins of commit authors that GitHub matched to a user. */
+/**
+ * Returns the GitHub logins of commit authors that GitHub matched to a user.
+ * AI agents get a `[bot]` suffix, so that they are credited as bots.
+ */
 function authorLogins(nodes: CommitAuthors['nodes'] = []): string[] {
-  return nodes
-    .map(node => node.user?.login)
-    .filter((login): login is string => Boolean(login));
+  return nodes.flatMap(({ email, user }) => {
+    if (!user?.login) {
+      return [];
+    }
+    return isAIAgentEmail(email) && !/\[bot\]$/i.test(user.login)
+      ? [`${user.login}[bot]`]
+      : [user.login];
+  });
 }
 
 /**
@@ -145,7 +174,7 @@ async function fetchPRCoAuthors(
             commits(first: ${MAX_PR_COMMITS}) {
               nodes {
                 commit {
-                  authors(first: ${MAX_COMMIT_AUTHORS}) { nodes { user { login } } }
+                  authors(first: ${MAX_COMMIT_AUTHORS}) { nodes { email user { login } } }
                 }
               }
             }
@@ -215,6 +244,12 @@ const VERSION_HEADER_LEVEL = 2;
 const SUBSECTION_HEADER_LEVEL = VERSION_HEADER_LEVEL + 1;
 const SCOPE_HEADER_LEVEL = SUBSECTION_HEADER_LEVEL + 1;
 const MAX_COMMITS_PER_QUERY = 50;
+/**
+ * Time a commit lookup with more than one commit gets before it is split.
+ * GitHub fails GraphQL queries after about 10s, but a hung request otherwise
+ * waits for Node's 300s headers timeout.
+ */
+const COMMIT_QUERY_TIMEOUT_MS = 30_000;
 /** Commits read from a PR to find its co-authors */
 const MAX_PR_COMMITS = 100;
 /** PRs per co-author query; each reads up to {@link MAX_PR_COMMITS} commits */
@@ -382,17 +417,6 @@ export function extractScope(title: string): string | null {
 }
 
 /**
- * Formats a scope name to title case for display.
- * Converts dashes and underscores to spaces, capitalizes first letter of each word.
- * For example: "my-component" becomes "My Component"
- */
-export function formatScopeTitle(scope: string): string {
-  return scope
-    .replace(/[-_]/g, ' ')
-    .replace(/\b\w/g, char => char.toUpperCase());
-}
-
-/**
  * Represents a single changelog entry item, which may have nested sub-items
  */
 export interface ChangelogEntryItem {
@@ -414,7 +438,10 @@ export interface ChangelogEntryItem {
  * - Multiple top-level bullets (-, *, +) become separate changelog entries
  * - Plain text (no bullets) becomes a single entry
  * - Nested bullets are preserved as nested content under their parent entry
+ * - GitHub alerts (`> [!NOTE]` etc.) are release notes, not entries; see
+ *   {@link extractReleaseNotes}
  * - Only content within the "Changelog Entry" section is included
+ * - An HTML comment after the content ends the section
  *
  * @param prBody The PR description/body text
  * @returns Array of changelog entry items, or null if no "Changelog Entry" section is found
@@ -422,6 +449,42 @@ export interface ChangelogEntryItem {
 export function extractChangelogEntry(
   prBody: string | null | undefined,
 ): ChangelogEntryItem[] | null {
+  const contentTokens = getChangelogEntryTokens(prBody);
+  return contentTokens ? parseTokensToEntries(contentTokens) : null;
+}
+
+/** Matches the first line of a GitHub alert blockquote, such as `[!NOTE]` */
+const GITHUB_ALERT_PATTERN =
+  /^\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i;
+
+/**
+ * Extracts the release notes from the "Changelog Entry" section of a PR
+ * description. A release note is a top-level GitHub alert blockquote, such as
+ * `> [!IMPORTANT]`. It belongs to the whole release, so it is placed under the
+ * version heading as-is instead of as a list item: GitHub does not render
+ * alerts inside lists.
+ *
+ * @param prBody The PR description/body text
+ * @returns The markdown of each alert in order, possibly empty
+ */
+export function extractReleaseNotes(
+  prBody: string | null | undefined,
+): string[] {
+  return (getChangelogEntryTokens(prBody) ?? [])
+    .filter(
+      (token): token is Tokens.Blockquote =>
+        token.type === 'blockquote' && GITHUB_ALERT_PATTERN.test(token.text),
+    )
+    .map(token => token.raw.trim());
+}
+
+/**
+ * Returns the tokens of the "Changelog Entry" section of a PR description, or
+ * null if there is no such section or it is empty.
+ */
+function getChangelogEntryTokens(
+  prBody: string | null | undefined,
+): Token[] | null {
   if (!prBody) {
     return null;
   }
@@ -441,29 +504,31 @@ export function extractChangelogEntry(
     return null;
   }
 
-  // Collect tokens between this heading and the next heading of same or higher level
+  // Collect tokens between this heading and the next heading of same or higher
+  // level. An HTML comment after the content also ends the section: it marks
+  // text that tools append to a PR body, such as a bot's footer. Comments
+  // before the content, such as template hints, are skipped.
   const headingDepth = (tokens[headingIndex] as Tokens.Heading).depth;
   const contentTokens: Token[] = [];
 
   for (let i = headingIndex + 1; i < tokens.length; i++) {
     const token = tokens[i];
-    // Stop at next heading of same or higher level
     if (
       token.type === 'heading' &&
       (token as Tokens.Heading).depth <= headingDepth
     ) {
       break;
     }
+    if (token.type === 'html' && token.raw.trimStart().startsWith('<!--')) {
+      if (contentTokens.some(t => t.type !== 'space')) {
+        break;
+      }
+      continue;
+    }
     contentTokens.push(token);
   }
 
-  // If no content tokens, return null
-  if (contentTokens.length === 0) {
-    return null;
-  }
-
-  // Process the content tokens into changelog entries
-  return parseTokensToEntries(contentTokens);
+  return contentTokens.length > 0 ? contentTokens : null;
 }
 
 /**
@@ -607,6 +672,14 @@ function parseTokensToEntries(tokens: Token[]): ChangelogEntryItem[] | null {
 }
 
 /**
+ * Returns a changeset heading without trailing parenthetical content, such as
+ * a date in `1.2.3 (2024-01-01)` or a label in `Unreleased (v1)`.
+ */
+function getChangesetName(title: string): string {
+  return title.replace(/\(.*\)$/, '').trim();
+}
+
+/**
  * Extracts a specific changeset from a markdown document using the location info.
  *
  * @param markdown The full changelog markdown
@@ -616,8 +689,7 @@ function parseTokensToEntries(tokens: Token[]): ChangelogEntryItem[] | null {
 function extractChangeset(markdown: string, location: ChangesetLoc): Changeset {
   const bodyStart = location.startIndex + location.headingLength;
   const body = markdown.substring(bodyStart, location.endIndex).trim();
-  // Remove trailing parenthetical content (e.g., dates) from the title
-  const name = location.title.replace(/\(.*\)$/, '').trim();
+  const name = getChangesetName(location.title);
   const startLine = getLineNumber(markdown, location.startIndex);
   // endIndex points to the start of the next heading (or end of file).
   // We want the last line of the current section's content.
@@ -718,7 +790,7 @@ export function findChangeset(
   if (!changesetLoc && fallbackToUnreleased) {
     changesetLoc = locateChangeset(
       markdown,
-      match => match === DEFAULT_UNRELEASED_TITLE,
+      match => getChangesetName(match) === DEFAULT_UNRELEASED_TITLE,
     );
   }
 
@@ -732,7 +804,10 @@ export function findChangeset(
  * @returns The markdown string without the changeset with the provided header
  */
 export function removeChangeset(markdown: string, header: string): string {
-  const location = locateChangeset(markdown, match => match === header);
+  const location = locateChangeset(
+    markdown,
+    match => match === header || getChangesetName(match) === header,
+  );
   if (!location) {
     return markdown;
   }
@@ -831,7 +906,7 @@ function creditAuthors(
       continue;
     }
     seen.add(key);
-    // Co-authors only identify bots by their `[bot]` login suffix
+    // Co-authors identify bots and AI agents by their `[bot]` login suffix
     if ((login === author && authorIsBot) || /\[bot\]$/i.test(login)) {
       credits.bots.push(login.replace(/\[bot\]$/i, ''));
     } else {
@@ -1696,6 +1771,8 @@ export interface RawChangelogData {
   categories: Map<string, CategoryWithPRs>;
   /** Commits that didn't match any category */
   leftovers: Commit[];
+  /** GitHub alerts from PR descriptions, placed above every category */
+  releaseNotes: string[];
   /** Release config for serialization */
   releaseConfig: NormalizedReleaseConfig | null;
 }
@@ -1735,8 +1812,15 @@ function getChangesetCacheKey(
   rev: string,
   maxLeftovers: number,
   summarize: boolean,
+  until: string | undefined,
 ): string {
-  return JSON.stringify([getActiveWorkspace(), rev, maxLeftovers, summarize]);
+  return JSON.stringify([
+    getActiveWorkspace(),
+    rev,
+    maxLeftovers,
+    summarize,
+    until,
+  ]);
 }
 
 /**
@@ -1753,8 +1837,9 @@ export async function generateChangesetFromGit(
   rev: string,
   maxLeftovers: number = MAX_LEFTOVERS,
   summarize = true,
+  until?: string,
 ): Promise<ChangelogResult> {
-  const cacheKey = getChangesetCacheKey(rev, maxLeftovers, summarize);
+  const cacheKey = getChangesetCacheKey(rev, maxLeftovers, summarize, until);
   let cache = changesetCache.get(git);
   if (!cache) {
     cache = new Map();
@@ -1773,6 +1858,7 @@ export async function generateChangesetFromGit(
     rev,
     maxLeftovers,
     summarize,
+    until,
   );
   cache.set(cacheKey, promise);
 
@@ -1810,7 +1896,8 @@ export async function generateChangelogWithHighlight(
   const belongsToWorkspace = await getWorkspaceChangeFilter();
   if (
     belongsToWorkspace &&
-    !belongsToWorkspace(await fetchPRFiles(currentPRNumber))
+    !belongsToWorkspace(await fetchPRFiles(currentPRNumber)) &&
+    !hasIncludedLabel(prInfo.labels, getChangelogConfig().includeLabels)
   ) {
     return {
       changelog: '',
@@ -1833,9 +1920,23 @@ export async function generateChangelogWithHighlight(
     };
   }
 
-  // Step 4: Fetch the base branch to get current state
-  await git.fetch('origin', prInfo.baseRef);
+  // Step 4: Fetch the base branch to get current state. A checkout without
+  // credentials, as with `persist-credentials: false` on a private repo, cannot
+  // fetch, but a full checkout already has the base branch.
   const baseRef = `origin/${prInfo.baseRef}`;
+  try {
+    await git.fetch('origin', prInfo.baseRef);
+  } catch (error) {
+    const localBase = await git
+      .revparse(['--verify', '--quiet', `refs/remotes/${baseRef}`])
+      .catch(() => '');
+    if (!localBase) {
+      throw error;
+    }
+    logger.warn(
+      `Cannot fetch "${prInfo.baseRef}" from origin, using the local "${baseRef}": ${error}`,
+    );
+  }
   logger.debug(`Using PR base branch "${prInfo.baseRef}" for changelog`);
 
   // Step 5: Fetch raw commit info up to base branch
@@ -1912,6 +2013,11 @@ export async function generateChangelogWithHighlight(
   };
 }
 
+/** Whether a PR has one of the workspace's `changelog.includeLabels` */
+function hasIncludedLabel(labels: string[], includeLabels: string[]): boolean {
+  return labels.some(label => includeLabels.includes(label));
+}
+
 /**
  * Fetches raw commit/PR info from git history and GitHub.
  * This is the first step - just gathering data, no categorization.
@@ -1946,6 +2052,15 @@ async function fetchRawCommitInfo(
 
   for (const gitCommit of gitCommits) {
     const githubCommit = githubCommits[gitCommit.hash];
+    if (
+      gitCommit.outsideWorkspace &&
+      !hasIncludedLabel(
+        githubCommit?.labels ?? [],
+        getChangelogConfig().includeLabels,
+      )
+    ) {
+      continue;
+    }
     const pr = githubCommit?.pr ?? gitCommit.pr ?? undefined;
 
     // Deduplicate by PR number, but keep all commits without PR association.
@@ -2006,6 +2121,7 @@ function categorizeCommits(rawCommits: RawCommitInfo[]): RawChangelogResult {
 
   const categories = new Map<string, CategoryWithPRs>();
   const leftovers: Commit[] = [];
+  const releaseNotes: string[] = [];
   const missing: RawCommitInfo[] = [];
 
   // Track bump type for auto-versioning (lower priority value = higher bump)
@@ -2020,6 +2136,7 @@ function categorizeCommits(rawCommits: RawCommitInfo[]): RawChangelogResult {
     if (shouldExcludePR(labels, raw.author, releaseConfig, bodyToCheck)) {
       continue;
     }
+    releaseNotes.push(...extractReleaseNotes(raw.prBody));
 
     // Use PR title if available, otherwise use commit title for pattern matching
     const titleForMatching = (raw.prTitle ?? raw.title).trim();
@@ -2121,6 +2238,7 @@ function categorizeCommits(rawCommits: RawCommitInfo[]): RawChangelogResult {
     data: {
       categories,
       leftovers,
+      releaseNotes,
       releaseConfig,
     },
     stats: {
@@ -2168,7 +2286,7 @@ async function serializeChangelog(
   disablePRLinks = false,
   summarize = true,
 ): Promise<string> {
-  const { categories, leftovers, releaseConfig } = rawData;
+  const { categories, leftovers, releaseNotes, releaseConfig } = rawData;
 
   const changelogSections: string[] = [];
   const summaryCategories: SummaryCategory[] = [];
@@ -2398,6 +2516,9 @@ async function serializeChangelog(
     if (summary.release)
       changelogSections.unshift(formatSummaryText(summary.release));
   }
+  // Release notes go right under the version heading, as GitHub alerts only
+  // render outside lists.
+  changelogSections.unshift(...releaseNotes);
   return changelogSections.join('\n\n');
 }
 
@@ -2410,16 +2531,17 @@ async function generateChangesetFromGitImpl(
   rev: string,
   maxLeftovers: number,
   summarize: boolean,
+  until: string | undefined,
 ): Promise<ChangelogResult> {
   let cache = rawChangesetCache.get(git);
   if (!cache) {
     cache = new Map();
     rawChangesetCache.set(git, cache);
   }
-  const key = JSON.stringify([getActiveWorkspace(), rev]);
+  const key = JSON.stringify([getActiveWorkspace(), rev, until]);
   let promise = cache.get(key);
   if (!promise) {
-    promise = generateRawChangelog(git, rev);
+    promise = generateRawChangelog(git, rev, until);
     cache.set(key, promise);
   }
   const { data: rawData, stats } = await promise;
@@ -2439,6 +2561,7 @@ async function generateChangesetFromGitImpl(
 
 interface CommitInfo {
   author: {
+    email?: string | null;
     user?: { login: string };
   };
   authors?: CommitAuthors;
@@ -2490,20 +2613,21 @@ export async function getPRAndLabelsFromCommit(hashes: string[]): Promise<
   // Make query in chunks where each chunk has 50 commit hashes
   // Otherwise GitHub keeps timing out
   const commitInfo: CommitInfoMap = {};
-  const chunkCount = Math.ceil(hashes.length / MAX_COMMITS_PER_QUERY);
-  for (let chunk = 0; chunk < chunkCount; chunk += 1) {
-    const subset = hashes.slice(
-      chunk * MAX_COMMITS_PER_QUERY,
-      (chunk + 1) * MAX_COMMITS_PER_QUERY,
-    );
-
+  const { repo, owner } = await getGlobalGitHubConfig();
+  const chunks: string[][] = [];
+  for (let start = 0; start < hashes.length; start += MAX_COMMITS_PER_QUERY) {
+    chunks.push(hashes.slice(start, start + MAX_COMMITS_PER_QUERY));
+  }
+  // A chunk that fails, such as when GitHub times out on PRs with long bodies,
+  // is retried as two halves. Only a single commit that still fails is skipped.
+  while (chunks.length > 0) {
+    const subset = chunks.shift()!;
     const commitsQuery = subset
       // We need to prefix the hash value (with `C` here) when using it as an
       // alias as aliases cannot start with a number but hashes can.
       .map(hash => `C${hash}: object(oid: "${hash}") {...PRFragment}`)
       .join('\n');
 
-    const { repo, owner } = await getGlobalGitHubConfig();
     const graphqlQuery = `{
       repository(name: "${repo}", owner: "${owner}") {
         ${commitsQuery}
@@ -2512,10 +2636,11 @@ export async function getPRAndLabelsFromCommit(hashes: string[]): Promise<
 
     fragment PRFragment on Commit {
       author {
+        email
         user { login }
       }
       authors(first: ${MAX_COMMIT_AUTHORS}) {
-        nodes { user { login } }
+        nodes { email user { login } }
       }
       associatedPullRequests(first: 1) {
         nodes {
@@ -2538,7 +2663,19 @@ export async function getPRAndLabelsFromCommit(hashes: string[]): Promise<
     logger.trace('Running graphql query:', graphqlQuery);
 
     try {
-      const response = await getGitHubClient().graphql(graphqlQuery);
+      // Splitting a failed chunk is its retry, so only a single commit gets
+      // the client's own retries and its default timeout.
+      const response = await getGitHubClient().graphql(
+        graphqlQuery,
+        subset.length > 1
+          ? {
+              request: {
+                retries: 0,
+                signal: AbortSignal.timeout(COMMIT_QUERY_TIMEOUT_MS),
+              },
+            }
+          : {},
+      );
       const typedResponse = response as CommitInfoResult;
 
       if (!typedResponse?.repository) {
@@ -2548,15 +2685,32 @@ export async function getPRAndLabelsFromCommit(hashes: string[]): Promise<
       Object.assign(commitInfo, typedResponse.repository);
       logger.trace('Query result:', commitInfo);
     } catch (error: any) {
+      // A missing token fails every lookup the same way, so skip them all.
+      if (error instanceof ConfigurationError) {
+        logger.warn(
+          `Cannot fetch PR info from GitHub: ${error.message} ` +
+            'Continuing without PR info.',
+        );
+        for (const hash of [subset, ...chunks].flat()) {
+          commitInfo[`C${hash}`] = null;
+        }
+        break;
+      }
+
+      if (subset.length > 1) {
+        const half = Math.ceil(subset.length / 2);
+        logger.debug(
+          `Failed to fetch PR info for ${subset.length} commits: ` +
+            `${error.message || error}. Retrying in chunks of ${half}.`,
+        );
+        chunks.unshift(subset.slice(0, half), subset.slice(half));
+        continue;
+      }
+
       // Capture to Sentry with context for tracking GraphQL failures
       withScope(scope => {
         scope.setTag('error_type', 'graphql_changelog_failure');
-        scope.setTag('chunk_number', `${chunk + 1}`);
-        scope.setTag('total_chunks', `${chunkCount}`);
         scope.setContext('graphql_chunk', {
-          chunkIndex: chunk + 1,
-          totalChunks: chunkCount,
-          commitsInChunk: subset.length,
           totalHashes: hashes.length,
           httpStatus: error.status || error.response?.status,
           errorName: error.name,
@@ -2566,14 +2720,12 @@ export async function getPRAndLabelsFromCommit(hashes: string[]): Promise<
       });
 
       logger.warn(
-        `Failed to fetch PR info for chunk ${chunk + 1}/${chunkCount} ` +
-          `(${subset.length} commits): ${error.message || error}. ` +
-          `Skipping this chunk and continuing with remaining commits.`,
+        `Failed to fetch PR info for commit ${subset[0]}: ` +
+          `${error.message || error}. ` +
+          `Skipping this commit and continuing with remaining commits.`,
       );
 
-      for (const hash of subset) {
-        commitInfo[`C${hash}`] = null;
-      }
+      commitInfo[`C${subset[0]}`] = null;
     }
   }
 
@@ -2597,6 +2749,7 @@ export async function getPRAndLabelsFromCommit(hashes: string[]): Promise<
             }
           : {
               author: commit?.author.user?.login,
+              authorIsBot: isAIAgentEmail(commit?.author.email),
               coAuthors,
               pr: null,
               prTitle: null,

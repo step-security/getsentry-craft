@@ -1,0 +1,90 @@
+name: 'Craft Affected Workspaces'
+description: >
+  List the release workspaces that the triggering change affects, with
+  `craft workspace affected`, such as to build only the packages a commit
+  changes. Needs a checkout with the full history (`fetch-depth: 0`).
+
+inputs:
+  base:
+    description: >
+      Revision to compare HEAD against. Defaults to the base of a pull
+      request, the previous head of a pushed branch, or the default branch for
+      a new branch. Other events, and a base that is not in the checkout, such
+      as the old head of a force-pushed branch, list every workspace.
+    required: false
+    default: ${{ github.event.pull_request.base.sha || (github.event_name == 'push' && (github.event.created && format('origin/{0}', github.event.repository.default_branch) || github.event.before)) || '' }}
+  craft_version:
+    description: Version of Craft to run. Defaults to the version of this action.
+    required: false
+    default: ''
+
+outputs:
+  workspaces:
+    description: JSON array of the affected workspace names.
+    value: ${{ steps.affected.outputs.workspaces }}
+
+runs:
+  using: composite
+  steps:
+    - name: Subscription check
+      env:
+        REPO_PRIVATE: ${{ github.event.repository.private }}
+      run: |
+        # validate subscription status
+        UPSTREAM="getsentry/craft"
+        ACTION_REPO="${GITHUB_ACTION_REPOSITORY:-}"
+        DOCS_URL="https://docs.stepsecurity.io/actions/stepsecurity-maintained-actions"
+
+        echo ""
+        echo -e "\033[1;36mStepSecurity Maintained Action\033[0m"
+        echo "Secure drop-in replacement for $UPSTREAM"
+        if [ "$REPO_PRIVATE" = "false" ]; then
+          echo -e "\033[32m✓ Free for public repositories\033[0m"
+        fi
+        echo -e "\033[36mLearn more:\033[0m $DOCS_URL"
+        echo ""
+
+        if [ "$REPO_PRIVATE" != "false" ]; then
+          SERVER_URL="${GITHUB_SERVER_URL:-https://github.com}"
+
+          if [ "$SERVER_URL" != "https://github.com" ]; then
+            BODY=$(printf '{"action":"%s","ghes_server":"%s"}' "$ACTION_REPO" "$SERVER_URL")
+          else
+            BODY=$(printf '{"action":"%s"}' "$ACTION_REPO")
+          fi
+
+          API_URL="https://agent.api.stepsecurity.io/v1/github/$GITHUB_REPOSITORY/actions/maintained-actions-subscription"
+
+          RESPONSE=$(curl --max-time 3 -s -w "%{http_code}" \
+            -X POST \
+            -H "Content-Type: application/json" \
+            -d "$BODY" \
+            "$API_URL" -o /dev/null) && CURL_EXIT_CODE=0 || CURL_EXIT_CODE=$?
+
+          if [ $CURL_EXIT_CODE -ne 0 ]; then
+            echo "Timeout or API not reachable. Continuing to next step."
+          elif [ "$RESPONSE" = "403" ]; then
+            echo -e "::error::\033[1;31mThis action requires a StepSecurity subscription for private repositories.\033[0m"
+            echo -e "::error::\033[31mLearn how to enable a subscription: $DOCS_URL\033[0m"
+            exit 1
+          fi
+        fi
+      shell: bash
+
+    - name: Install Craft
+      shell: bash
+      env:
+        CRAFT_VERSION_INPUT: ${{ inputs.craft_version }}
+        ACTION_REF: ${{ github.action_ref }}
+        CRAFT_ROOT: ${{ github.action_path }}/..
+      run: |
+        set -euo pipefail
+        CRAFT_VERSION="$(bash "$CRAFT_ROOT/.github/scripts/resolve-craft-version.sh" "$CRAFT_VERSION_INPUT" "$ACTION_REF" "$CRAFT_ROOT")"
+        CRAFT_DRY_RUN= DRY_RUN= bash "$CRAFT_ROOT/install" --version "$CRAFT_VERSION" --install-dir "$RUNNER_TEMP/craft-bin"
+
+    - name: List affected workspaces
+      id: affected
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+      run: craft workspace affected --base "$BASE"

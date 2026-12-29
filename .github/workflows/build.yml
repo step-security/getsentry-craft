@@ -13,6 +13,9 @@ concurrency:
 
 permissions: {}
 
+# The cache-poisoning ignores below are safe while only trusted code writes
+# the master and release/** cache scopes: no workflow in this repository runs
+# PR code on those refs (pull_request_target, workflow_run, issue_comment).
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -45,7 +48,6 @@ jobs:
 
   build:
     name: Build
-    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -1,10 +1,12 @@
 import { vi, type MockInstance } from 'vitest';
+import { readFileSync } from 'fs';
 import {
   getPublishTag,
   getLatestVersion,
   NpmTarget,
   NpmPackageAccess,
   NPM_BIN,
+  NPM_REGISTRY_URL,
   YARN_BIN,
 } from '../npm';
 import type { BaseArtifactProvider } from '../../artifact_providers/base';
@@ -16,12 +18,14 @@ const defaultNpmConfig = {
   useYarn: false,
   token: 'xxx',
   useOidc: false,
+  registry: NPM_REGISTRY_URL,
 };
 
 const oidcNpmConfigNoToken = {
   useYarn: false,
   token: undefined,
   useOidc: true,
+  registry: NPM_REGISTRY_URL,
 };
 
 describe('getLatestVersion', () => {
@@ -368,6 +372,33 @@ describe('NpmTarget.expand', () => {
     expect(result).toHaveLength(1);
     expect((result[0] as any).oidc).toBe(true);
   });
+
+  it('propagates registry option to expanded workspace targets', async () => {
+    discoverWorkspacesMock = vi
+      .spyOn(workspaces, 'discoverWorkspaces')
+      .mockResolvedValue({
+        type: 'npm',
+        packages: [
+          {
+            name: '@sentry/browser',
+            location: '/root/packages/browser',
+            private: false,
+            hasPublicAccess: true,
+            workspaceDependencies: [],
+          },
+        ],
+      });
+
+    const config = {
+      name: 'npm',
+      workspaces: true,
+      registry: 'https://npm.example.com/',
+    };
+    const result = await NpmTarget.expand(config, '/root');
+
+    expect(result).toHaveLength(1);
+    expect((result[0] as any).registry).toBe('https://npm.example.com/');
+  });
   it('throws when no workspace packages are found', async () => {
     discoverWorkspacesMock = vi
       .spyOn(workspaces, 'discoverWorkspaces')
@@ -422,7 +453,11 @@ describe('getLatestVersion OIDC mode', () => {
 
     expect(spawnProcessMock).toBeCalledTimes(1);
     const spawnOptions = spawnProcessMock.mock.calls[0][2];
-    expect(spawnOptions.env).not.toHaveProperty('npm_config_userconfig');
+    // npm and pnpm set npm_config_userconfig for scripts they run; Craft must
+    // pass it through instead of pointing it at a temporary .npmrc.
+    expect(spawnOptions.env.npm_config_userconfig).toBe(
+      process.env.npm_config_userconfig,
+    );
     expect(spawnOptions.env).not.toHaveProperty('NPM_TOKEN');
   });
 
@@ -433,6 +468,19 @@ describe('getLatestVersion OIDC mode', () => {
     const spawnOptions = spawnProcessMock.mock.calls[0][2];
     expect(spawnOptions.env).toHaveProperty('npm_config_userconfig');
     expect(spawnOptions.env).toHaveProperty('NPM_TOKEN', 'xxx');
+  });
+
+  it.each([
+    ['without', oidcNpmConfigNoToken],
+    ['with', defaultNpmConfig],
+  ])('pins the public registry %s a token', async (_label, npmConfig) => {
+    await getLatestVersion('@sentry/browser', npmConfig);
+
+    const spawnOptions = spawnProcessMock.mock.calls[0][2];
+    expect(spawnOptions.env).toHaveProperty(
+      'npm_config_registry',
+      NPM_REGISTRY_URL,
+    );
   });
 
   it('returns version when called without token', async () => {
@@ -579,6 +627,175 @@ describe('NpmTarget OIDC configuration', () => {
           expect.any(Object),
           { showStdout: true, showStderr: true },
         );
+      } finally {
+        spawnProcessMock.mockRestore();
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'publishes to the public registry with oidc=%s',
+    async oidc => {
+      vi.stubEnv('NPM_TOKEN', 'my-token');
+      vi.stubEnv('USE_YARN', '');
+      const spawnProcessMock = vi
+        .spyOn(system, 'spawnProcess')
+        .mockResolvedValue(Buffer.from(''));
+      const provider = {
+        filterArtifactsForRevision: vi
+          .fn()
+          .mockResolvedValue([{ filename: 'sentry-browser-1.0.0.tgz' }]),
+        downloadArtifact: vi
+          .fn()
+          .mockResolvedValue('/tmp/sentry-browser-1.0.0.tgz'),
+      } as unknown as BaseArtifactProvider;
+
+      try {
+        const target = new TestNpmTarget({ name: 'npm', oidc }, provider);
+        await target.publish('1.0.0', 'release-sha');
+
+        expect(spawnProcessMock.mock.calls[0][2]?.env).toHaveProperty(
+          'npm_config_registry',
+          NPM_REGISTRY_URL,
+        );
+      } finally {
+        spawnProcessMock.mockRestore();
+      }
+    },
+  );
+
+  it('publishes to and authenticates against the configured registry', async () => {
+    vi.stubEnv('NPM_TOKEN', 'my-token');
+    vi.stubEnv('USE_YARN', '');
+    let userconfig: string | undefined;
+    const spawnProcessMock = vi
+      .spyOn(system, 'spawnProcess')
+      .mockImplementation(async (_bin, _args, options) => {
+        userconfig = readFileSync(
+          options?.env?.npm_config_userconfig as string,
+          'utf-8',
+        );
+        return Buffer.from('');
+      });
+    const provider = {
+      filterArtifactsForRevision: vi
+        .fn()
+        .mockResolvedValue([{ filename: 'sentry-browser-1.0.0.tgz' }]),
+      downloadArtifact: vi
+        .fn()
+        .mockResolvedValue('/tmp/sentry-browser-1.0.0.tgz'),
+    } as unknown as BaseArtifactProvider;
+
+    try {
+      const target = new TestNpmTarget(
+        { name: 'npm', registry: 'https://npm.example.com/sub' },
+        provider,
+      );
+      await target.publish('1.0.0', 'release-sha');
+
+      expect(spawnProcessMock.mock.calls[0][2]?.env).toHaveProperty(
+        'npm_config_registry',
+        'https://npm.example.com/sub/',
+      );
+      expect(userconfig).toBe('//npm.example.com/sub/:_authToken=${NPM_TOKEN}');
+    } finally {
+      spawnProcessMock.mockRestore();
+    }
+  });
+
+  it.each(['npm.example.com', 'ftp://npm.example.com/', 42])(
+    'rejects an invalid registry option: %s',
+    registry => {
+      vi.stubEnv('NPM_TOKEN', 'my-token');
+      expect(
+        () =>
+          new TestNpmTarget({ name: 'npm', registry }, mockArtifactProvider),
+      ).toThrow(/Invalid value for "npm.registry" option/);
+    },
+  );
+
+  it('passes a matching .sigstore artifact as --provenance-file', async () => {
+    vi.stubEnv('NPM_TOKEN', 'my-token');
+    vi.stubEnv('USE_YARN', '');
+    const spawnProcessMock = vi
+      .spyOn(system, 'spawnProcess')
+      .mockResolvedValue(Buffer.from(''));
+    const provider = {
+      filterArtifactsForRevision: vi
+        .fn()
+        .mockImplementation(async (_revision, { includeNames }) =>
+          [
+            { filename: 'sentry-browser-1.0.0.tgz' },
+            { filename: 'sentry-core-1.0.0.tgz' },
+            { filename: 'sentry-browser-1.0.0.tgz.sigstore' },
+          ].filter(file => includeNames.test(file.filename)),
+        ),
+      downloadArtifact: vi
+        .fn()
+        .mockImplementation(async file => `/tmp/${file.filename}`),
+    } as unknown as BaseArtifactProvider;
+
+    try {
+      const target = new TestNpmTarget({ name: 'npm' }, provider);
+      await target.publish('1.0.0', 'release-sha');
+
+      const publishArgs = spawnProcessMock.mock.calls.map(call => call[1]);
+      expect(publishArgs).toHaveLength(2);
+      expect(publishArgs).toContainEqual([
+        'publish',
+        '--ignore-scripts',
+        '--provenance-file=/tmp/sentry-browser-1.0.0.tgz.sigstore',
+        '/tmp/sentry-browser-1.0.0.tgz',
+      ]);
+      expect(publishArgs).toContainEqual([
+        'publish',
+        '--ignore-scripts',
+        '/tmp/sentry-core-1.0.0.tgz',
+      ]);
+    } finally {
+      spawnProcessMock.mockRestore();
+    }
+  });
+
+  it.each([
+    [{ major: 11, minor: 19, patch: 0 }, true],
+    [{ major: 12, minor: 0, patch: 0 }, true],
+    [{ major: 11, minor: 20, patch: 0 }, false],
+    [{ major: 12, minor: 1, patch: 0 }, false],
+  ])(
+    'with OIDC and npm %o, rejects provenance bundles: %s',
+    async (npmVersion, rejects) => {
+      TestNpmTarget.mockVersion = npmVersion;
+      vi.stubEnv('NPM_TOKEN', '');
+      const spawnProcessMock = vi
+        .spyOn(system, 'spawnProcess')
+        .mockResolvedValue(Buffer.from(''));
+      const provider = {
+        filterArtifactsForRevision: vi
+          .fn()
+          .mockImplementation(async (_revision, { includeNames }) =>
+            [
+              { filename: 'sentry-browser-1.0.0.tgz' },
+              { filename: 'sentry-browser-1.0.0.tgz.sigstore' },
+            ].filter(file => includeNames.test(file.filename)),
+          ),
+        downloadArtifact: vi
+          .fn()
+          .mockImplementation(async file => `/tmp/${file.filename}`),
+      } as unknown as BaseArtifactProvider;
+
+      try {
+        const target = new TestNpmTarget({ name: 'npm', oidc: true }, provider);
+        const publish = target.publish('1.0.0', 'release-sha');
+        if (rejects) {
+          await expect(publish).rejects.toThrow(/ignores provenance bundles/);
+          expect(spawnProcessMock).not.toHaveBeenCalled();
+        } else {
+          await publish;
+          expect(spawnProcessMock.mock.calls[0][1]).toContain(
+            '--provenance-file=/tmp/sentry-browser-1.0.0.tgz.sigstore',
+          );
+        }
       } finally {
         spawnProcessMock.mockRestore();
       }

@@ -1,7 +1,11 @@
+import { existsSync, readFileSync } from 'fs';
+import { join, resolve } from 'path';
 import { mapLimit } from 'async';
 import { Octokit } from '@octokit/rest';
+import Ajv from 'ajv';
 import type { SimpleGit } from 'simple-git';
 
+import { getConfigFileDir } from '../config';
 import {
   GitHubGlobalConfig,
   TargetConfig,
@@ -36,6 +40,8 @@ import {
   InitialManifestData,
 } from '../utils/registry';
 import { cloneRepo } from '../utils/git';
+import { getPackageDirPath } from '../utils/packagePath';
+import { readPackageDependencies } from '../utils/sdkDependencies';
 import { filterAsync, sleep, withRetry } from '../utils/async';
 
 /** Fields on the registry target config accessed at runtime */
@@ -50,6 +56,34 @@ interface RegistryTargetConfigFields extends Record<string, unknown> {
   sdks?: Record<string, unknown>;
   apps?: Record<string, unknown>;
 }
+
+/** Schema of the SDK metadata, in the release registry's repository */
+const SDK_METADATA_SCHEMA_PATH = 'schemas/sdk-metadata.schema.json';
+
+/** Metadata fields, and the registry config options they can't be set next to */
+const SDK_METADATA_CONFIG_FIELDS = {
+  name: 'name',
+  main_docs_url: 'mainDocsUrl',
+  api_docs_url: 'apiDocsUrl',
+} as const;
+
+/** Parses a JSON file, failing with a configuration error naming `description` */
+function readJsonFile(path: string, description: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, 'utf-8'));
+  } catch (err) {
+    throw new ConfigurationError(
+      `Cannot read ${description} (${path}): ` +
+        (err instanceof Error ? err.message : String(err)),
+    );
+  }
+}
+
+/**
+ * An SDK's metadata fields, as they go into the package manifest. The
+ * registry's schema defines them, so Craft doesn't list them here.
+ */
+type SdkMetadata = Record<string, unknown>;
 
 /** "registry" target options */
 export interface RegistryConfig {
@@ -75,6 +109,12 @@ export interface RegistryConfig {
   mainDocsUrl?: string;
   /** Link to API documentation */
   apiDocsUrl?: string;
+  /**
+   * The SDK's metadata: its fields, or the path of a JSON file with them,
+   * relative to the repository root. Each field it sets replaces the one in
+   * the registry on every release.
+   */
+  metadata?: string | SdkMetadata;
 }
 
 interface LocalRegistry {
@@ -158,6 +198,9 @@ export class RegistryTarget extends BaseTarget {
         if (typeof config?.onlyIfPresent === 'string') {
           result.onlyIfPresent = stringToRegexp(config.onlyIfPresent);
         }
+        if (config?.metadata !== undefined) {
+          result.metadata = this.resolveMetadata(result);
+        }
 
         return result;
       }),
@@ -171,6 +214,82 @@ export class RegistryTarget extends BaseTarget {
     } else {
       return items;
     }
+  }
+
+  /**
+   * Checks the `metadata` option of an SDK. Resolves a file path against the
+   * repository root, like other repository paths in .craft.yml.
+   */
+  private resolveMetadata(config: RegistryConfig): string | SdkMetadata {
+    const { canonicalName, metadata } = config;
+    if (config.type !== RegistryPackageType.SDK) {
+      throw new ConfigurationError(
+        `"metadata" is only supported for SDKs, not app "${canonicalName}"`,
+      );
+    }
+    if (
+      !metadata ||
+      Array.isArray(metadata) ||
+      !['string', 'object'].includes(typeof metadata)
+    ) {
+      throw new ConfigurationError(
+        `"metadata" of "${canonicalName}" must be a file path or a mapping of metadata fields`,
+      );
+    }
+    for (const [field, option] of Object.entries(SDK_METADATA_CONFIG_FIELDS)) {
+      if (config[option] !== undefined) {
+        throw new ConfigurationError(
+          `"${canonicalName}" sets "${option}" next to "metadata". ` +
+            `Set "${field}" in its metadata instead.`,
+        );
+      }
+    }
+    return typeof metadata === 'string'
+      ? resolve(getConfigFileDir() || process.cwd(), metadata)
+      : metadata;
+  }
+
+  /**
+   * Loads an SDK's metadata and validates it against the schema in the release
+   * registry checkout.
+   *
+   * The schema's required fields may be missing: the package's registry entry
+   * has them already, or `getPackageManifest` asks for them when it's new.
+   *
+   * @param canonicalName The package's canonical name
+   * @param metadata The metadata fields, or the absolute path of their file
+   * @param registryDir Local checkout of the release registry
+   */
+  public loadSdkMetadata(
+    canonicalName: string,
+    metadata: string | SdkMetadata,
+    registryDir: string,
+  ): SdkMetadata {
+    const schema = readJsonFile(
+      join(registryDir, SDK_METADATA_SCHEMA_PATH),
+      'the SDK metadata schema from the release registry',
+    ) as Record<string, unknown>;
+    const isFile = typeof metadata === 'string';
+    const fields = isFile
+      ? readJsonFile(metadata, `metadata of "${canonicalName}"`)
+      : metadata;
+    const ajv = new Ajv({ allErrors: true });
+    if (!ajv.validate({ ...schema, required: [] }, fields)) {
+      const problems = (ajv.errors ?? []).map(
+        ({ instancePath, message, params }) =>
+          `metadata${instancePath} ${message}` +
+          (params.additionalProperty
+            ? ` ("${params.additionalProperty}")`
+            : ''),
+      );
+      throw new ConfigurationError(
+        `Metadata of "${canonicalName}" in ${isFile ? metadata : '.craft.yml'} ` +
+          `does not match the release registry's schema: ${problems.join(', ')}`,
+      );
+    }
+    const sdkMetadata = { ...(fields as SdkMetadata) };
+    delete sdkMetadata.$schema;
+    return sdkMetadata;
   }
 
   private getLegacyRegistryConfig(): RegistryConfig {
@@ -396,6 +515,7 @@ export class RegistryTarget extends BaseTarget {
    * @param canonical The package's canonical name
    * @param version The new version
    * @param revision Git commit SHA to be published
+   * @param sdkMetadata The SDK's metadata, if it sets any
    */
   public async getUpdatedManifest(
     registryConfig: RegistryConfig,
@@ -403,6 +523,7 @@ export class RegistryTarget extends BaseTarget {
     canonical: string,
     version: string,
     revision: string,
+    sdkMetadata?: SdkMetadata,
   ): Promise<any> {
     // Additional check
     if (canonical !== packageManifest.canonical) {
@@ -438,6 +559,7 @@ export class RegistryTarget extends BaseTarget {
     if (registryConfig.apiDocsUrl !== undefined) {
       updatedManifest.api_docs_url = registryConfig.apiDocsUrl;
     }
+    Object.assign(updatedManifest, sdkMetadata);
 
     // Add file links if it's a generic app (legacy)
     if (registryConfig.type === RegistryPackageType.APP) {
@@ -456,23 +578,71 @@ export class RegistryTarget extends BaseTarget {
   }
 
   /**
+   * Sets the manifest's `dependencies` to the registry packages that the
+   * published package depends on. The registry derives the SDKs a package
+   * ships from them. When the package's registry hasn't indexed the version
+   * yet, or Craft can't read that registry, the previous release's value
+   * stays.
+   *
+   * @param manifest The new version's manifest
+   * @param canonical The package's canonical name
+   * @param version The published version
+   * @param registryDir The local checkout of the release registry
+   */
+  public async addDependencies(
+    manifest: { [key: string]: any },
+    canonical: string,
+    version: string,
+    registryDir: string,
+  ): Promise<void> {
+    let dependencies: string[] | undefined;
+    try {
+      dependencies = await readPackageDependencies(canonical, version);
+    } catch (error) {
+      this.logger.warn(
+        `Could not read the dependencies of ${canonical} ${version}, keeping the previous ones:`,
+        error,
+      );
+      return;
+    }
+    if (dependencies === undefined) {
+      return;
+    }
+    manifest.dependencies = [...new Set(dependencies)]
+      .filter(
+        dependency =>
+          dependency !== canonical &&
+          existsSync(
+            join(
+              registryDir,
+              getPackageDirPath(RegistryPackageType.SDK, dependency),
+            ),
+          ),
+      )
+      .sort();
+  }
+
+  /**
    * Builds the initial manifest data for creating a new package in the registry.
    *
    * @param registryConfig The registry configuration
+   * @param sdkMetadata The SDK's metadata, if it sets any
    * @returns The initial manifest data
    */
   private buildInitialManifestData(
     registryConfig: RegistryConfig,
+    sdkMetadata?: SdkMetadata,
   ): InitialManifestData {
     const { owner, repo } = this.githubRepo;
+    const metadata = (sdkMetadata ?? {}) as Record<string, string | undefined>;
     return {
       canonical: registryConfig.canonicalName,
       repoUrl: `https://github.com/${owner}/${repo}`,
-      name: registryConfig.name,
+      name: metadata.name ?? registryConfig.name,
       sdkName: registryConfig.sdkName,
       packageUrl: registryConfig.packageUrl,
-      mainDocsUrl: registryConfig.mainDocsUrl,
-      apiDocsUrl: registryConfig.apiDocsUrl,
+      mainDocsUrl: metadata.main_docs_url ?? registryConfig.mainDocsUrl,
+      apiDocsUrl: metadata.api_docs_url ?? registryConfig.apiDocsUrl,
     };
   }
 
@@ -490,7 +660,17 @@ export class RegistryTarget extends BaseTarget {
     revision: string,
   ): Promise<void> {
     const canonicalName = registryConfig.canonicalName;
-    const initialManifestData = this.buildInitialManifestData(registryConfig);
+    const sdkMetadata = registryConfig.metadata
+      ? this.loadSdkMetadata(
+          canonicalName,
+          registryConfig.metadata,
+          localRepo.dir,
+        )
+      : undefined;
+    const initialManifestData = this.buildInitialManifestData(
+      registryConfig,
+      sdkMetadata,
+    );
     const { versionFilePath, packageManifest } = await getPackageManifest(
       localRepo.dir,
       registryConfig.type,
@@ -505,7 +685,16 @@ export class RegistryTarget extends BaseTarget {
       canonicalName,
       version,
       revision,
+      sdkMetadata,
     );
+    if (registryConfig.type === RegistryPackageType.SDK) {
+      await this.addDependencies(
+        newManifest,
+        canonicalName,
+        version,
+        localRepo.dir,
+      );
+    }
 
     await updateManifestSymlinks(
       newManifest,

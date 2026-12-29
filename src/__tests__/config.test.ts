@@ -164,7 +164,7 @@ describe('validateConfiguration', () => {
     expect(getChangelogConfig().aiSummary).toEqual({
       llm: {
         endpoint: 'https://api.githubcopilot.com/responses',
-        model: 'gpt-5.4-nano',
+        model: 'gpt-5.6-luna-utility',
         apiKeyEnv: 'GITHUB_TOKEN',
       },
       minItems: 5,
@@ -399,6 +399,7 @@ describe('validateConfiguration', () => {
 
   test.each([
     ['includePaths', ['apps/cli-docs']],
+    ['includeLabels', ['changelog: cli']],
     ['unownedPaths', 'exclude'],
   ])('rejects changelog.%s without release workspaces', (field, value) => {
     expect(() =>

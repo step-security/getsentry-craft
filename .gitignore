@@ -1,6 +1,8 @@
 coverage/
 dist/*
 !dist/craft
+# The attest-npm action runs its committed bundle.
+!attest-npm/dist/
 node_modules/
 
 # Docs build artifacts
