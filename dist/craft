@@ -123808,7 +123808,6 @@ async function getLatestVersion(packageName, npmConfig, otp) {
     } else {
       const spawnOptions = {};
       spawnOptions.env = npmEnv(npmConfig.registry);
-      delete spawnOptions.env["npm_config_userconfig"];
       if (otp) {
         spawnOptions.env.NPM_CONFIG_OTP = otp;
       }
@@ -206154,8 +206153,6 @@ var require_package5 = __commonJS({
         test: "vitest run",
         "test:watch": "vitest",
         typecheck: "tsc --noEmit",
-        "docs:dev": "cd docs && npm run dev",
-        "docs:build": "cd docs && npm run build",
         "build:binary": "npm run build && fossilize --node-version local --no-bundle --no-code-cache --no-sign --no-hole-punch --output-name craft --platforms darwin-arm64 --platforms linux-arm64 --platforms linux-x64 --platforms win-x64 dist/craft",
         "test:distribution": "vitest run --config vitest.distribution.config.mts"
       },
@@ -206170,54 +206167,6 @@ var require_package5 = __commonJS({
         marked: "^17.0.1",
         "p-limit": "^6.2.0",
         semver: "^7.8.6"
-      },
-      pnpm: {
-        overrides: {
-          "fast-xml-parser": "^5.12.0",
-          minimatch: "^11.0.10",
-          "brace-expansion": "^5.0.12",
-          "source-map-js": "^1.2.2",
-          "ajv@<6.14.0": "^6.14.0",
-          postcss: "^8.5.18",
-          rollup: "^4.59.0",
-          flatted: "^3.4.2",
-          "picomatch@<3": "^2.3.2",
-          uuid: "^14.0.0",
-          "@tootallnate/once": "^2.0.1",
-          "form-data@>=4": "^4.0.6",
-          "form-data@<3": "^2.5.6",
-          vite: "^7.3.8",
-          "@babel/core": "^7.29.6",
-          "js-yaml": "^4.3.1",
-          "baseline-browser-mapping": "^2.11.0",
-          browserslist: "^4.28.7",
-          "fast-uri": "^3.1.9",
-          "@humanfs/node": "^0.16.8",
-          nanoid: "^3.3.18",
-          "path-to-regexp@<6.3.0": "^6.3.0",
-          "tar-fs@<1.16.4": "1.16.6",
-          "smol-toml": "^1.9.0",
-          "cookie@<0.7.0": "^0.7.0",
-          "@opentelemetry/core@<2.8.0": "^2.8.0",
-          "@opentelemetry/instrumentation-pg": "^0.73.0",
-          "@opentelemetry/instrumentation-mysql2": "^0.67.0",
-          "@opentelemetry/instrumentation-knex": "^0.65.0",
-          "@opentelemetry/instrumentation-mysql": "^0.67.0",
-          "@opentelemetry/instrumentation-mongoose": "^0.67.0",
-          "@opentelemetry/instrumentation-tedious": "^0.40.0",
-          "esbuild@<0.28.1": "^0.28.1",
-          "follow-redirects": "^1.16.2",
-          "glob@>=9": "^14.0.2",
-          "cross-spawn@<7.1.0": "^7.1.2",
-          "tar@<8": "^8.1.2",
-          "@sigstore/sign@3>@sigstore/core": "^3.2.1"
-        },
-        patchedDependencies: {
-          "braces@3.0.3": "patches/braces@3.0.3.patch",
-          "picomatch@4.0.7": "patches/picomatch@4.0.7.patch",
-          "picomatch@2.3.2": "patches/picomatch@2.3.2.patch",
-          "textlint-rule-terminology@5.2.16": "patches/textlint-rule-terminology@5.2.16.patch"
-        }
       }
     };
   }
